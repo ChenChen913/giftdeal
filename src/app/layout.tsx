@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 
 import { Providers } from "@/components/providers";
 import "./globals.css";
+import "./ledger.css";
 
 export const metadata: Metadata = {
   title: "礼尚往来 · 人情账本",

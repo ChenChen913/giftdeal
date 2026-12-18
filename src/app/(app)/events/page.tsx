@@ -29,7 +29,7 @@ export default function EventsPage() {
         <div>
           <h1>人生大事</h1>
           <div className="caption" style={{ marginTop: 2 }}>
-            以你为中心的时间线 · 每一场事收了多少、都有谁来了
+            按日期查看每场大事的收支和参与亲友
           </div>
         </div>
         <div className="ledger-head-actions">

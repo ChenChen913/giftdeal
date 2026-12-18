@@ -207,7 +207,7 @@ export default function LedgerPage() {
         <div>
           <h1>家庭共享与账本管理</h1>
           <div className="caption" style={{ marginTop: 2 }}>
-            家人共同维系人情账目，亲疏随礼互通同步，不重礼、不遗漏
+            邀请家人一起记账，管理账本和成员权限
           </div>
         </div>
         <div className="ledger-head-actions">
@@ -257,11 +257,11 @@ export default function LedgerPage() {
 
             <div className="ledger-stats">
               <div className="ledger-stat">
-                <div className="caption">累计收录往来</div>
+                <div className="caption">往来笔数</div>
                 <div className="ledger-stat-value">{overview?.recordCount ?? 0} 笔</div>
               </div>
               <div className="ledger-stat">
-                <div className="caption">共同协作者</div>
+                <div className="caption">成员人数</div>
                 <div className="ledger-stat-value">{detail?.members.length ?? 1} 位</div>
               </div>
               <div className="ledger-stat">
@@ -329,7 +329,7 @@ export default function LedgerPage() {
           <div className="notice">
             <Icon name="info" size={16} style={{ flex: "none", marginTop: 1 }} />
             <span>
-              账本内的所有记录对所有成员实时可见。邀请链接一次性有效，7 天后自动过期；
+              所有成员都可以查看这本账的全部记录。邀请链接仅可使用一次，7 天后自动过期。
               接受邀请后对方成为「记账员」，可自由增删改本账本的亲友与礼金记录。
             </span>
           </div>

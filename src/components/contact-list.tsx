@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 
 import { allPages } from "@/lib/api";
 import { contactGroupLabel } from "@/lib/constants";
-import {formatDate} from "@/lib/format";
+import { formatDate } from "@/lib/format";
 import type { Contact } from "@/lib/types";
 import { ContactDialog } from "./contact-dialog";
 import { ContactFilters, useContactFilter } from "./contact-filters";
@@ -23,7 +23,7 @@ const SORTS: { key: SortKey; label: string }[] = [
 
 export function ContactList({ activeId }: { activeId?: string }) {
   const { ledgerId, overview, refresh } = useLedger();
-  const { money, person, note: maskNote } = usePrivacy();
+  const { money, person } = usePrivacy();
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [archived, setArchived] = useState(false);
   const [error, setError] = useState(false);
@@ -39,19 +39,23 @@ export function ContactList({ activeId }: { activeId?: string }) {
     let cancelled = false;
     setLoading(true);
     setError(false);
-    allPages<Contact>("/api/v1/contacts?pageSize=500&sort=recent&archived=" + archived, { ledgerId })
+    allPages<Contact>("/api/v1/contacts?pageSize=500&sort=recent&archived=" + archived, {
+      ledgerId,
+    })
       .then((data) => {
         if (cancelled) return;
         setContacts(data.items);
       })
-      .catch(() => { if (!cancelled) setError(true); })
+      .catch(() => {
+        if (!cancelled) setError(true);
+      })
       .finally(() => {
         if (!cancelled) setLoading(false);
       });
     return () => {
       cancelled = true;
     };
-  }, [ledgerId, overview?.recordCount, refreshKey]);
+  }, [ledgerId, overview, refreshKey, archived]);
 
   const {
     relation,
@@ -71,7 +75,10 @@ export function ContactList({ activeId }: { activeId?: string }) {
     const keyword = query.trim();
     const list = keyword
       ? byFilter.filter(
-          (item) => item.name.includes(keyword) || contactGroupLabel(item.relationTag)?.includes(keyword) || (item.relationTag ?? "").includes(keyword),
+          (item) =>
+            item.name.includes(keyword) ||
+            contactGroupLabel(item.relationTag)?.includes(keyword) ||
+            (item.relationTag ?? "").includes(keyword),
         )
       : [...byFilter];
 
@@ -93,12 +100,16 @@ export function ContactList({ activeId }: { activeId?: string }) {
     <div className="list-panel">
       <div className="list-panel-head">
         <div className="row between">
-          <button type="button" className="btn btn-ghost btn-sm" aria-pressed={archived}
-            onClick={() => setArchived(v => !v)}>{archived ? "已归档 · 返回" : "查看归档"}</button>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            aria-pressed={archived}
+            onClick={() => setArchived((v) => !v)}
+          >
+            {archived ? "已归档 · 返回" : "查看归档"}
+          </button>
           <div className="row" style={{ gap: 8 }}>
-            <span className="caption">
-              {filtered.length} 位
-            </span>
+            <span className="caption">{filtered.length} 位</span>
             <button
               type="button"
               className="btn btn-primary btn-sm"
@@ -148,7 +159,11 @@ export function ContactList({ activeId }: { activeId?: string }) {
       </div>
 
       <div className="list-scroll">
-        {error ? <button className="btn btn-ghost" onClick={() => setRefreshKey(k=>k+1)}>加载失败，重试</button> : loading ? (
+        {error ? (
+          <button className="btn btn-ghost" onClick={() => setRefreshKey((k) => k + 1)}>
+            加载失败，重试
+          </button>
+        ) : loading ? (
           <LoadingBlock rows={6} />
         ) : filtered.length === 0 ? (
           <Empty icon="users" title="没有匹配的亲友" desc="换个关键词，或先记一笔往来" />
@@ -194,16 +209,20 @@ export function ContactList({ activeId }: { activeId?: string }) {
                 </span>
                 <span className="caption">
                   {contact.stats.netCents > 0
-                    ? "待回礼"
+                    ? "收多于送"
                     : contact.stats.netCents < 0
-                      ? "对方多"
+                      ? "送多于收"
                       : "平衡"}
                 </span>
               </div>
             </Link>
           ))
         )}
-        {!error && !loading && visible < filtered.length && <button className="btn btn-ghost btn-block" onClick={() => setVisible(n => n + 60)}>加载更多亲友</button>}
+        {!error && !loading && visible < filtered.length && (
+          <button className="btn btn-ghost btn-block" onClick={() => setVisible((n) => n + 60)}>
+            加载更多亲友
+          </button>
+        )}
       </div>
 
       <ContactDialog

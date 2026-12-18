@@ -7,7 +7,14 @@ import { centsToYuan } from "@/lib/money";
 import { db } from "@/server/db-drizzle";
 import type { LedgerContext } from "@/server/guards/ledger";
 import { AppError } from "@/server/http/errors";
-import { contact, giftPlan, ledger as ledgerTable, membership, lifeEvent, record } from "@/server/schema";
+import {
+  contact,
+  giftPlan,
+  ledger as ledgerTable,
+  membership,
+  lifeEvent,
+  record,
+} from "@/server/schema";
 
 /** 单次导出上限：防止一个超大账本把服务端内存打爆 */
 const MAX_EXPORT_RECORDS = 20_000;
@@ -19,7 +26,7 @@ const MAX_EXPORT_RECORDS = 20_000;
  * 调用方必须先确认隐私模式已解锁——这里含真实姓名与金额。
  */
 export async function exportLedger(ctx: LedgerContext) {
-  return db.transaction(tx => exportSnapshot(tx, ctx), {
+  return db.transaction((tx) => exportSnapshot(tx, ctx), {
     isolationLevel: "repeatable read",
     accessMode: "read only",
   });
@@ -73,20 +80,27 @@ async function exportSnapshot(tx: Tx, ctx: LedgerContext) {
   }
 
   const contactName = new Map(contacts.map((c) => [c.id, c.name]));
-  const recordIds = new Set(records.map(r => r.id));
-  const eventIds = new Set(events.map(e => e.id));
-  const archivedIds = new Set([...records, ...plans].map(row => row.contactId)
-    .filter(id => !contactName.has(id)));
+  const recordIds = new Set(records.map((r) => r.id));
+  const eventIds = new Set(events.map((e) => e.id));
+  const archivedIds = new Set(
+    [...records, ...plans].map((row) => row.contactId).filter((id) => !contactName.has(id)),
+  );
   const sceneLabel = (scene: string) => SCENE_LABELS[scene as GiftScene] ?? scene;
 
   return {
     exportedAt: new Date().toISOString(),
     formatVersion: 2,
-    archivedContacts: [...archivedIds].map(id => ({ id, archived: true })),
-    events: events.map(e => ({
-      id: e.id, title: e.title, scene: e.scene, hosted: e.hosted,
-      location: e.location, note: e.note, occurredAt: toDateOnly(e.occurredAt),
-      createdAt: e.createdAt.toISOString(), updatedAt: e.updatedAt.toISOString(),
+    archivedContacts: [...archivedIds].map((id) => ({ id, archived: true })),
+    events: events.map((e) => ({
+      id: e.id,
+      title: e.title,
+      scene: e.scene,
+      hosted: e.hosted,
+      location: e.location,
+      note: e.note,
+      occurredAt: toDateOnly(e.occurredAt),
+      createdAt: e.createdAt.toISOString(),
+      updatedAt: e.updatedAt.toISOString(),
     })),
     ledger: {
       id: ledger.id,
@@ -122,7 +136,8 @@ async function exportSnapshot(tx: Tx, ctx: LedgerContext) {
       occurredAt: toDateOnly(r.occurredAt),
       note: r.note,
       settledAt: r.settledAt ? r.settledAt.toISOString() : null,
-      settledByRecordId: r.settledByRecordId && recordIds.has(r.settledByRecordId) ? r.settledByRecordId : null,
+      settledByRecordId:
+        r.settledByRecordId && recordIds.has(r.settledByRecordId) ? r.settledByRecordId : null,
       createdAt: r.createdAt.toISOString(),
     })),
     plans: plans.map((p) => ({

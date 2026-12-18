@@ -1,11 +1,8 @@
-import { and, count, eq, ilike, isNull, isNotNull, ne, or, asc, sql } from "drizzle-orm";
+import { and, count, eq, ilike, inArray, isNull, isNotNull, ne, or, asc, sql } from "drizzle-orm";
 
+import { CONTACT_GROUPS, CONTACT_GROUP_LABELS } from "@/lib/constants";
 import { AppError, isUniqueConstraintError } from "@/server/http/errors";
-import {
-  contactToDto,
-  emptyContactStats,
-  type ContactDto,
-} from "@/server/mappers/contact.mapper";
+import { contactToDto, emptyContactStats, type ContactDto } from "@/server/mappers/contact.mapper";
 import { db } from "@/server/db-drizzle";
 import type { LedgerContext } from "@/server/guards/ledger";
 import { contact, record } from "@/server/schema";
@@ -26,7 +23,11 @@ async function assertNameAvailable(
   name: string,
   excludeContactId?: string,
 ): Promise<void> {
-  const conditions = [eq(contact.ledgerId, ledgerId), eq(contact.name, name), isNull(contact.deletedAt)];
+  const conditions = [
+    eq(contact.ledgerId, ledgerId),
+    eq(contact.name, name),
+    isNull(contact.deletedAt),
+  ];
   if (excludeContactId) conditions.push(ne(contact.id, excludeContactId));
 
   const existing = await db
@@ -39,7 +40,13 @@ async function assertNameAvailable(
 
 export async function listContacts(
   ctx: LedgerContext,
-  input: { q?: string; archived?: boolean; sort: "recent" | "name"; page: number; pageSize: number },
+  input: {
+    q?: string;
+    archived?: boolean;
+    sort: "recent" | "name";
+    page: number;
+    pageSize: number;
+  },
 ) {
   const conditions = [
     eq(contact.ledgerId, ctx.ledgerId),
@@ -47,30 +54,50 @@ export async function listContacts(
   ];
   if (input.q) {
     const pattern = "%" + input.q.replace(/[\\%_]/g, "\\\\$&") + "%";
-    const match = or(ilike(contact.name, pattern), ilike(contact.relationTag, pattern));
+    const keyword = input.q;
+    const labels = CONTACT_GROUPS.filter((group) => CONTACT_GROUP_LABELS[group].includes(keyword));
+    const match = or(
+      ilike(contact.name, pattern),
+      ilike(contact.relationTag, pattern),
+      labels.length ? inArray(contact.relationTag, labels) : undefined,
+    );
     if (match) conditions.push(match);
   }
   const where = and(...conditions);
-  const last = db.select({
-    person: record.contactId,
-    day: sql<Date>`max(${record.occurredAt})`.as("last_day"),
-  }).from(record).where(and(eq(record.ledgerId, ctx.ledgerId), isNull(record.deletedAt)))
-    .groupBy(record.contactId).as("last_gift");
-  const order = input.sort === "recent"
-    ? [sql`${last.day} desc nulls last`, asc(contact.name), asc(contact.id)]
-    : [asc(contact.name), asc(contact.id)];
+  const last = db
+    .select({
+      person: record.contactId,
+      day: sql<Date>`max(${record.occurredAt})`.as("last_day"),
+    })
+    .from(record)
+    .where(and(eq(record.ledgerId, ctx.ledgerId), isNull(record.deletedAt)))
+    .groupBy(record.contactId)
+    .as("last_gift");
+  const order =
+    input.sort === "recent"
+      ? [sql`${last.day} desc nulls last`, asc(contact.name), asc(contact.id)]
+      : [asc(contact.name), asc(contact.id)];
   const [totalRows, rows] = await Promise.all([
     db.select({ n: count() }).from(contact).where(where),
-    db.select({ person: contact }).from(contact)
+    db
+      .select({ person: contact })
+      .from(contact)
       .leftJoin(last, eq(last.person, contact.id))
-      .where(where).orderBy(...order)
-      .offset((input.page - 1) * input.pageSize).limit(input.pageSize),
+      .where(where)
+      .orderBy(...order)
+      .offset((input.page - 1) * input.pageSize)
+      .limit(input.pageSize),
   ]);
-  const stats = await contactStatsMap(ctx.ledgerId, rows.map(row => row.person.id));
-  const items = rows.map(({ person }) => contactToDto(
-    input.archived ? { ...person, phone: null, note: null } : person,
-    stats.get(person.id) ?? emptyContactStats(),
-  ));
+  const stats = await contactStatsMap(
+    ctx.ledgerId,
+    rows.map((row) => row.person.id),
+  );
+  const items = rows.map(({ person }) =>
+    contactToDto(
+      input.archived ? { ...person, phone: null, note: null } : person,
+      stats.get(person.id) ?? emptyContactStats(),
+    ),
+  );
   return { items, total: Number(totalRows[0]?.n ?? 0), truncated: false };
 }
 
@@ -193,7 +220,11 @@ export async function deleteContact(ctx: LedgerContext, contactId: string) {
       .select({ n: count() })
       .from(record)
       .where(
-        and(eq(record.ledgerId, ctx.ledgerId), eq(record.contactId, contactId), isNull(record.deletedAt)),
+        and(
+          eq(record.ledgerId, ctx.ledgerId),
+          eq(record.contactId, contactId),
+          isNull(record.deletedAt),
+        ),
       );
   });
 

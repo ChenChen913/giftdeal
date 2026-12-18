@@ -1,10 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { api, ApiError } from "@/lib/api";
 import { CONTACT_GROUPS, CONTACT_GROUP_LABELS, contactGroupLabel } from "@/lib/constants";
-import {formatDate, netStance, SCENE_TONE} from "@/lib/format";
+import { formatDate, netStance, SCENE_TONE } from "@/lib/format";
 import type { Contact, RecordItem, SettlementResponse } from "@/lib/types";
 import { Icon } from "./icons";
 import { useLedger, useToast, usePrivacy } from "./providers";
@@ -18,8 +18,14 @@ const RECORDS_PAGE_SIZE = 50;
 export function ContactDetail({ contactId }: { contactId: string }) {
   const { ledgerId, overview, refresh } = useLedger();
   const { toast } = useToast();
-  const { money, person, note: maskNote, phone: maskPhoneValue, unlocked, openUnlock } =
-    usePrivacy();
+  const {
+    money,
+    person,
+    note: maskNote,
+    phone: maskPhoneValue,
+    unlocked,
+    openUnlock,
+  } = usePrivacy();
   const { open: openRecord } = useRecordDialog();
 
   const [settlement, setSettlement] = useState<SettlementResponse | null>(null);
@@ -36,24 +42,35 @@ export function ContactDetail({ contactId }: { contactId: string }) {
   const [form, setForm] = useState({ name: "", relationTag: "", phone: "", note: "" });
   const [saving, setSaving] = useState(false);
 
+  const requestId = useRef(0);
   const load = useCallback(async () => {
     if (!ledgerId) return;
+    const request = ++requestId.current;
     setLoading(true);
     setError(null);
     try {
-      const data = await api<SettlementResponse>(`/api/v1/contacts/${contactId}/settlement`, { ledgerId });
-      const profile = data.archived ? null : await api<{ contact: Contact }>(`/api/v1/contacts/${contactId}`, { ledgerId });
+      const data = await api<SettlementResponse>(`/api/v1/contacts/${contactId}/settlement`, {
+        ledgerId,
+      });
+      const profile = data.archived
+        ? null
+        : await api<{ contact: Contact }>(`/api/v1/contacts/${contactId}`, { ledgerId });
+      if (request !== requestId.current) return;
       setSettlement(data);
       setContact(profile?.contact ?? null);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "加载失败");
+      if (request === requestId.current)
+        setError(err instanceof ApiError ? err.message : "加载失败");
     } finally {
-      setLoading(false);
+      if (request === requestId.current) setLoading(false);
     }
   }, [ledgerId, contactId]);
 
   useEffect(() => {
     void load();
+    return () => {
+      requestId.current++;
+    };
   }, [load, overview]);
 
   // 换一位亲友时回到第一页
@@ -64,7 +81,10 @@ export function ContactDetail({ contactId }: { contactId: string }) {
   const settle = async (record: RecordItem) => {
     setBusyId(record.id);
     try {
-      await api(`/api/v1/records/${record.id}/${record.isSettled ? "unsettle" : "settle"}`, { method: "POST", ledgerId });
+      await api(`/api/v1/records/${record.id}/${record.isSettled ? "unsettle" : "settle"}`, {
+        method: "POST",
+        ledgerId,
+      });
       toast(record.isSettled ? "已恢复待回礼" : "已标记为结清");
       await refresh();
     } catch (err) {
@@ -77,7 +97,7 @@ export function ContactDetail({ contactId }: { contactId: string }) {
   const archive = async () => {
     setSaving(true);
     try {
-      await api(`/api/v1/contacts/${contactId}`, {method: "DELETE", ledgerId});
+      await api(`/api/v1/contacts/${contactId}`, { method: "DELETE", ledgerId });
       setArchiveOpen(false);
       setEditOpen(false);
       toast("亲友已归档，历史往来仍可查阅");
@@ -183,21 +203,29 @@ export function ContactDetail({ contactId }: { contactId: string }) {
             </span>
           </div>
         </div>
-        {settlement.archived ? <span className="chip chip-neutral">已归档 · 只读</span> : (
-        <div className="row" style={{ gap: 8 }}>
-          <button type="button" aria-label="编辑亲友档案" className="btn btn-ghost btn-sm" onClick={openEdit}>
-            <Icon name="edit" size={14} />
-            <span className="hide-mobile">编辑</span>
-          </button>
-          <button
-            type="button"
-            className="btn btn-primary btn-sm"
-            onClick={() => openRecord({ contactId })}
-          >
-            <Icon name="plus" size={14} />
-            记一笔
-          </button>
-        </div>)}
+        {settlement.archived ? (
+          <span className="chip chip-neutral">已归档 · 只读</span>
+        ) : (
+          <div className="row" style={{ gap: 8 }}>
+            <button
+              type="button"
+              aria-label="编辑亲友档案"
+              className="btn btn-ghost btn-sm"
+              onClick={openEdit}
+            >
+              <Icon name="edit" size={14} />
+              <span className="hide-mobile">编辑</span>
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={() => openRecord({ contactId })}
+            >
+              <Icon name="plus" size={14} />
+              记一笔
+            </button>
+          </div>
+        )}
       </div>
 
       <div className={`net-panel tone-${stance.tone}`}>
@@ -282,10 +310,14 @@ export function ContactDetail({ contactId }: { contactId: string }) {
             <div className="timeline">
               {visibleRecords.map((record) => (
                 <div key={record.id} className="tl-item">
-                  <span className={`tl-dot ${record.direction === "GIVEN" ? "given" : "received"}`} />
+                  <span
+                    className={`tl-dot ${record.direction === "GIVEN" ? "given" : "received"}`}
+                  />
                   <div className="tl-card">
                     <div className="tl-top">
-                      <span className={`chip ${SCENE_TONE[record.scene]}`}>{record.sceneLabel}</span>
+                      <span className={`chip ${SCENE_TONE[record.scene]}`}>
+                        {record.sceneLabel}
+                      </span>
                       <span>{record.direction === "GIVEN" ? "我方送出" : "对方随礼"}</span>
                       <span>· {formatDate(record.occurredAt)}</span>
                       {record.direction === "RECEIVED" ? (
@@ -315,61 +347,69 @@ export function ContactDetail({ contactId }: { contactId: string }) {
                       </span>
                     </div>
 
-                    {!settlement.archived && <div className="row row-wrap" style={{ marginTop: 8, gap: 8 }}>
-                      {record.direction === "RECEIVED" && !record.isSettled ? (
-                        <>
+                    {!settlement.archived && (
+                      <div className="row row-wrap" style={{ marginTop: 8, gap: 8 }}>
+                        {record.direction === "RECEIVED" && !record.isSettled ? (
+                          <>
+                            <button
+                              type="button"
+                              className="btn btn-ghost btn-sm"
+                              disabled={busyId === record.id}
+                              onClick={() => settle(record)}
+                            >
+                              {busyId === record.id ? <Spinner /> : <Icon name="check" size={13} />}
+                              标记已还
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-quiet btn-sm"
+                              onClick={() =>
+                                openRecord({
+                                  direction: "GIVEN",
+                                  contactId,
+                                  settlesRecordId: record.id,
+                                })
+                              }
+                            >
+                              去记一笔还礼
+                            </button>
+                          </>
+                        ) : null}
+
+                        {record.direction === "RECEIVED" && record.isSettled && (
                           <button
                             type="button"
                             className="btn btn-ghost btn-sm"
                             disabled={busyId === record.id}
                             onClick={() => settle(record)}
                           >
-                            {busyId === record.id ? <Spinner /> : <Icon name="check" size={13} />}
-                            标记已还
+                            取消结清
+                          </button>
+                        )}
+                        <div className="row" style={{ marginLeft: "auto", gap: 2 }}>
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            style={{ width: 28, height: 28 }}
+                            title="编辑这笔礼金"
+                            aria-label="编辑这笔礼金"
+                            onClick={() => setEditing(record)}
+                          >
+                            <Icon name="edit" size={14} />
                           </button>
                           <button
                             type="button"
-                            className="btn btn-quiet btn-sm"
-                            onClick={() =>
-                              openRecord({
-                                direction: "GIVEN",
-                                contactId,
-                                settlesRecordId: record.id,
-                              })
-                            }
+                            className="icon-btn"
+                            style={{ width: 28, height: 28 }}
+                            title="删除这笔礼金"
+                            aria-label="删除这笔礼金"
+                            onClick={() => setDeleting(record)}
                           >
-                            去记一笔还礼
+                            <Icon name="trash" size={14} />
                           </button>
-                        </>
-                      ) : null}
-
-                      {record.direction === "RECEIVED" && record.isSettled && (
-                        <button type="button" className="btn btn-ghost btn-sm" disabled={busyId === record.id}
-                          onClick={() => settle(record)}>取消结清</button>
-                      )}
-                      <div className="row" style={{ marginLeft: "auto", gap: 2 }}>
-                        <button
-                          type="button"
-                          className="icon-btn"
-                          style={{ width: 28, height: 28 }}
-                          title="编辑这笔礼金"
-                          aria-label="编辑这笔礼金"
-                          onClick={() => setEditing(record)}
-                        >
-                          <Icon name="edit" size={14} />
-                        </button>
-                        <button
-                          type="button"
-                          className="icon-btn"
-                          style={{ width: 28, height: 28 }}
-                          title="删除这笔礼金"
-                          aria-label="删除这笔礼金"
-                          onClick={() => setDeleting(record)}
-                        >
-                          <Icon name="trash" size={14} />
-                        </button>
+                        </div>
                       </div>
-                    </div>}
+                    )}
                   </div>
                 </div>
               ))}
@@ -454,12 +494,27 @@ export function ContactDetail({ contactId }: { contactId: string }) {
             onChange={(event) => setForm({ ...form, note: event.target.value })}
           />
         </div>
-        <button type="button" className="btn btn-quiet" onClick={() => setArchiveOpen(true)}>归档亲友</button>
+        <button type="button" className="btn btn-quiet" onClick={() => setArchiveOpen(true)}>
+          归档亲友
+        </button>
       </Modal>
-      <Modal open={archiveOpen} title="归档这位亲友？" onClose={() => setArchiveOpen(false)}
-        footer={<><button className="btn btn-ghost" onClick={() => setArchiveOpen(false)}>取消</button>
-          <button className="btn btn-danger" disabled={saving} onClick={archive}>确认归档</button></>}>
-        保留 {summary.recordCount} 笔历史流水。还有 {contact?.stats.planCount ?? 0} 笔预备，归档后只能取消或标记完成，不能生成新流水。
+      <Modal
+        open={archiveOpen}
+        title="归档这位亲友？"
+        onClose={() => setArchiveOpen(false)}
+        footer={
+          <>
+            <button className="btn btn-ghost" onClick={() => setArchiveOpen(false)}>
+              取消
+            </button>
+            <button className="btn btn-danger" disabled={saving} onClick={archive}>
+              确认归档
+            </button>
+          </>
+        }
+      >
+        保留 {summary.recordCount} 笔历史流水。还有 {contact?.stats.planCount ?? 0}{" "}
+        笔预备，归档后只能取消或标记完成，不能生成新流水。
       </Modal>
 
       <RecordEditDialog

@@ -71,8 +71,8 @@ export function AppShell({ children }: { children: ReactNode }) {
         <Link href="/" className="brand" title="礼尚往来">
           <span className="brand-mark">礼</span>
           <span className="brand-text">
-            <span className="brand-name">礼尚·人情账本</span>
-            <span className="brand-sub">Warm Accord</span>
+            <span className="brand-name">礼尚往来</span>
+            <span className="brand-sub">Giftdeal</span>
           </span>
         </Link>
 
@@ -81,6 +81,8 @@ export function AppShell({ children }: { children: ReactNode }) {
           <button
             type="button"
             className="ledger-pill"
+            aria-expanded={switcherOpen}
+            aria-label="切换账本"
             onClick={() => setSwitcherOpen((prev) => !prev)}
             title={currentLedger?.name ?? "选择账本"}
           >
@@ -96,7 +98,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
           {switcherOpen ? (
             <div
-              className="card"
+              className="card desktop-ledger-menu"
               style={{
                 position: "absolute",
                 top: "calc(100% + 6px)",
@@ -137,7 +139,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           ) : null}
         </div>
 
-        <button type="button" className="btn btn-primary" onClick={() => openRecord()}>
+        <button type="button" className="btn btn-primary" aria-label="记一笔" onClick={() => openRecord()}>
           <Icon name="plus" size={17} />
           <span>记一笔</span>
         </button>
@@ -149,6 +151,8 @@ export function AppShell({ children }: { children: ReactNode }) {
               href={item.href}
               className={`nav-item ${isActive(item.href) ? "active" : ""}`}
               title={item.label}
+              aria-label={item.label}
+              aria-current={isActive(item.href) ? "page" : undefined}
             >
               <Icon name={item.icon} size={18} />
               <span>{item.label}</span>
@@ -192,7 +196,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             >
               <span className="brand-mark">礼</span>
               <span className="mobile-ledger-text">
-                <span className="mobile-brand-name">礼尚·人情账本</span>
+                <span className="mobile-brand-name">礼尚往来</span>
                 <span className="mobile-brand-sub">{currentLedger?.name ?? "加载中"}</span>
               </span>
               <Icon name="chevronDown" size={14} />
@@ -225,6 +229,10 @@ export function AppShell({ children }: { children: ReactNode }) {
                   <Icon name="edit" size={16} />
                   <span className="grow">管理账本与成员</span>
                 </Link>
+                <button type="button" className="mobile-ledger-item" onClick={async () => {
+                  await signOut();
+                  router.replace("/login");
+                }}><Icon name="logout" size={16} />退出登录</button>
               </div>
             ) : null}
           </div>
@@ -235,7 +243,10 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
 
         <div className="topbar">
-          <span className="topbar-crumb">礼尚往来 · 人情账本</span>
+          <span className="topbar-crumb"><Icon name="wallet" size={16} /> 家庭账本
+            <Icon name="chevronRight" size={13} />
+            <strong>{nav.find(item => isActive(item.href))?.label}</strong>
+          </span>
           <div className="topbar-actions">
             <PrivacyToggle />
             <Link href="/contacts" className="icon-btn" aria-label="搜索亲友">

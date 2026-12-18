@@ -121,7 +121,7 @@ export function PrivacyDialog() {
             if (event.key === "Enter") void onSubmit();
           }}
         />
-        <span className="field-hint">仅你本人知晓，忘记需在服务端环境变量中重置。</span>
+        <span className="field-hint">隐私密码由服务管理员统一设置，忘记时请联系管理员。</span>
       </div>
 
       {error ? <div className="field-error">{error}</div> : null}

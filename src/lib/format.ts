@@ -19,11 +19,11 @@ export function formatDate(value: string | null | undefined): string {
 
 /** 场景配色：婚宴朱柿赤、满月琥珀、百岁赭石、白事青灰、其他暖灰 */
 export const SCENE_COLORS: Record<GiftScene, string> = {
-  WEDDING: "#c84630",
-  BABY_FULL_MONTH: "#d99a4e",
-  BABY_HUNDRED_DAYS: "#b5762f",
-  FUNERAL: "#59636a",
-  OTHER: "#a99a8c",
+  WEDDING: "#ce775a",
+  BABY_FULL_MONTH: "#d6ab66",
+  BABY_HUNDRED_DAYS: "#286659",
+  FUNERAL: "#627d89",
+  OTHER: "#9dbab0",
 };
 
 export const SCENE_TONE: Record<GiftScene, string> = {
@@ -51,7 +51,7 @@ export function netStance(netCents: number): { title: string; hint: string; tone
   if (netCents < 0) {
     return {
       title: "厚谊在彼",
-      hint: "我方给的多，对方尚欠人情",
+      hint: "累计送出多于收到",
       tone: "secondary",
     };
   }

@@ -10,11 +10,7 @@ import { AppError } from "@/server/http/errors";
 import { recordToDto } from "@/server/mappers/record.mapper";
 import { lockActiveContact } from "./active-contact";
 import { giftPlan, record } from "@/server/schema";
-import type {
-  CompletePlanInput,
-  CreatePlanInput,
-  UpdatePlanInput,
-} from "@/server/validators/plan";
+import type { CompletePlanInput, CreatePlanInput, UpdatePlanInput } from "@/server/validators/plan";
 
 export type PlanDto = {
   id: string;
@@ -148,7 +144,10 @@ export async function getPlanSummary(ledgerId: string) {
 
   const [countRows, sumRows] = await Promise.all([
     db.select({ n: count() }).from(giftPlan).where(where),
-    db.select({ total: sum(giftPlan.plannedCents) }).from(giftPlan).where(where),
+    db
+      .select({ total: sum(giftPlan.plannedCents) })
+      .from(giftPlan)
+      .where(where),
   ]);
 
   return {
@@ -209,9 +208,7 @@ export async function updatePlan(
       ...(input.direction !== undefined ? { direction: input.direction } : {}),
       ...(input.scene !== undefined ? { scene: input.scene } : {}),
       ...(input.plannedCents !== undefined ? { plannedCents: input.plannedCents } : {}),
-      ...(input.expectedAt !== undefined
-        ? { expectedAt: parseDateOnly(input.expectedAt) }
-        : {}),
+      ...(input.expectedAt !== undefined ? { expectedAt: parseDateOnly(input.expectedAt) } : {}),
       ...(input.note !== undefined ? { note: input.note } : {}),
       updatedAt: sql`greatest(${giftPlan.updatedAt} + interval '1 millisecond', now() at time zone 'UTC')`,
     })
@@ -241,8 +238,11 @@ export async function updatePlan(
       .limit(1);
 
     if (!rows[0]) throw new AppError("NOT_FOUND");
-    throw new AppError("CONFLICT", undefined, rows[0].status === "DONE"
-      ? "已完成的预备不能再修改" : "预备内容已更新，请刷新后确认");
+    throw new AppError(
+      "CONFLICT",
+      undefined,
+      rows[0].status === "DONE" ? "已完成的预备不能再修改" : "预备内容已更新，请刷新后确认",
+    );
   }
 
   const row = await db.query.giftPlan.findFirst({
@@ -260,11 +260,7 @@ export async function deletePlan(ctx: LedgerContext, planId: string) {
     .update(giftPlan)
     .set({ deletedAt: new Date(), updatedAt: new Date() })
     .where(
-      and(
-        eq(giftPlan.id, planId),
-        eq(giftPlan.ledgerId, ctx.ledgerId),
-        isNull(giftPlan.deletedAt),
-      ),
+      and(eq(giftPlan.id, planId), eq(giftPlan.ledgerId, ctx.ledgerId), isNull(giftPlan.deletedAt)),
     )
     .returning({ id: giftPlan.id });
   if (removed.length === 0) throw new AppError("NOT_FOUND");
@@ -277,19 +273,23 @@ export async function deletePlan(ctx: LedgerContext, planId: string) {
  * 默认同时生成一条真实礼金记录并关联；也可以只标记完成（例如礼金早先已单独记过）。
  *
  * 并发一致性：
- * - 先插入真实记录、再用 `status = 'PLANNED'` 条件更新抢占完成状态；
+ * - 锁定待办并核对版本，按锁内数据写入流水，再按待办状态更新。
  * - 抢不到说明另一个请求已经完成，整笔事务回滚（包括刚插入的记录）；
  * - 因此不会出现「预备已完成但记录没生成」或「同一笔预备生成两条记录」。
  */
-export async function completePlan(
-  ctx: LedgerContext,
-  planId: string,
-  input: CompletePlanInput,
-) {
+export async function completePlan(ctx: LedgerContext, planId: string, input: CompletePlanInput) {
   return db.transaction(async (tx) => {
     // 先锁预备行，避免按旧金额和旧方向入账。归档亲友不反向锁预备。
-    const [plan] = await tx.select().from(giftPlan)
-      .where(and(eq(giftPlan.id, planId), eq(giftPlan.ledgerId, ctx.ledgerId), isNull(giftPlan.deletedAt)))
+    const [plan] = await tx
+      .select()
+      .from(giftPlan)
+      .where(
+        and(
+          eq(giftPlan.id, planId),
+          eq(giftPlan.ledgerId, ctx.ledgerId),
+          isNull(giftPlan.deletedAt),
+        ),
+      )
       .for("update");
     if (!plan) throw new AppError("NOT_FOUND");
     if (plan.status === "DONE") throw new AppError("CONFLICT", undefined, "这笔预备已经完成了");
@@ -322,7 +322,7 @@ export async function completePlan(
       .set({
         status: "DONE",
         completedAt: new Date(),
-        updatedAt: new Date(),
+        updatedAt: sql`greatest(${giftPlan.updatedAt} + interval '1 millisecond', now() at time zone 'UTC')`,
         ...(createdRecordId ? { recordId: createdRecordId } : {}),
       })
       .where(

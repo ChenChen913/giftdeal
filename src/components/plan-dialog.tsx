@@ -61,12 +61,18 @@ export function PlanDialog({ open, mode, plan, ledgerId, contacts, onClose, onSa
       return;
     }
 
-    setContactId(contacts[0]?.id ?? "");
+    setContactId("");
     setScene("WEDDING");
     setAmount("");
     setExpectedAt(today());
     setNote("");
-  }, [open, mode, plan, contacts]);
+  }, [open, mode, plan]);
+
+  useEffect(() => {
+    if (open && mode === "create" && contacts.length) {
+      setContactId((previous) => previous || contacts[0].id);
+    }
+  }, [open, mode, contacts]);
 
   const submit = async () => {
     setError(null);
@@ -125,11 +131,7 @@ export function PlanDialog({ open, mode, plan, ledgerId, contacts, onClose, onSa
             amountCents: cents,
           },
         });
-        toast(
-          createRecord
-            ? "已完成并记入账簿，可在该亲友的对账单里看到"
-            : "已标记完成（未记账）",
-        );
+        toast(createRecord ? "已完成并记入账簿，可在该亲友的对账单里看到" : "已标记完成（未记账）");
       }
 
       onSaved();
@@ -141,8 +143,7 @@ export function PlanDialog({ open, mode, plan, ledgerId, contacts, onClose, onSa
     }
   };
 
-  const title =
-    mode === "create" ? "新增人情预备" : mode === "edit" ? "修改预备" : "完成这笔预备";
+  const title = mode === "create" ? "新增人情预备" : mode === "edit" ? "修改预备" : "完成这笔预备";
   const subtitle =
     mode === "create"
       ? "已知未来要办的事，提前把这笔礼金备出来"
@@ -205,7 +206,8 @@ export function PlanDialog({ open, mode, plan, ledgerId, contacts, onClose, onSa
         <div className="notice">
           <Icon name="gift" size={16} style={{ flex: "none", marginTop: 1 }} />
           <span>
-            {plan.contactArchived && "亲友已归档，只能标记完成 · "}{person(plan.contact.name)} · {plan.sceneLabel}
+            {plan.contactArchived && "亲友已归档，只能标记完成 · "}
+            {person(plan.contact.name)} · {plan.sceneLabel}
             {plan.note ? ` · ${maskNote(plan.note)}` : ""} · 预计 {plan.expectedAt} ·{" "}
             {money(plan.plannedCents)}
           </span>

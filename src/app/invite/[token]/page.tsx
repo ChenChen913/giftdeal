@@ -121,7 +121,7 @@ export default function InvitePage() {
             <div className="notice" style={{ textAlign: "left" }}>
               <Icon name="info" size={16} style={{ flex: "none", marginTop: 1 }} />
               <span>
-                加入后你可以查看并维护该账本的全部亲友与礼金记录，所有变动对家人实时可见。
+                加入后，你和家人可以一起查看和维护这本账的亲友与礼金记录。
               </span>
             </div>
 

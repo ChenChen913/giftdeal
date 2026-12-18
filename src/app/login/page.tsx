@@ -9,24 +9,6 @@ import { useAuth } from "@/components/providers";
 import { Spinner } from "@/components/ui";
 import { authClient } from "@/lib/auth-client";
 
-const FEATURES = [
-  {
-    icon: "swap" as const,
-    title: "知恩答谢 · 双向对账",
-    desc: "收礼送礼清晰配比，自动平衡往还差额，适度回礼不失礼数。",
-  },
-  {
-    icon: "users" as const,
-    title: "一册同心 · 家族共济",
-    desc: "小家与长辈多账本同步协同，多方记录无缝聚合。",
-  },
-  {
-    icon: "sparkle" as const,
-    title: "谨言慎行 · 礼俗规矩",
-    desc: "帛金单数风俗校验，红白事宜吉语备忘，节气提醒周到。",
-  },
-];
-
 /** 内部账号：只允许这一个字母组合，其余必须是 11 位手机号 */
 const ADMIN_ACCOUNT = "admin";
 
@@ -126,7 +108,7 @@ export default function LoginPage() {
     setError(null);
 
     if (!isAdmin && !phoneValid) {
-      setError("请输入 11 位手机号，或输入 admin");
+      setError("请输入 11 位手机号");
       return;
     }
     if (!isAdmin && !/^\d{6}$/.test(code)) {
@@ -185,36 +167,13 @@ export default function LoginPage() {
         <div className="brand">
           <span className="brand-mark">礼</span>
           <span className="brand-text">
-            <span className="brand-name">礼尚 · 人情账本</span>
-            <span className="brand-sub">Traditional Reciprocity &amp; Family Ledger</span>
+            <span className="brand-name">礼尚往来</span>
+            <span className="brand-sub">GIFTDEAL</span>
           </span>
         </div>
-
         <div className="login-hero-body">
-          <div className="col" style={{ gap: 18 }}>
-            <span className="eyebrow">典出《礼记·曲礼上》</span>
-            <h1 className="login-quote">
-              “礼尚往来。往而不来，非礼也；
-              <br />
-              <span>来而不往，亦非礼也</span>。”
-            </h1>
-            <p className="login-sub">
-              褪去冗俗记账的冰冷，以当代数字器物重塑传统人情往还之美。
-              记每一笔深重心意，清每一份代际恩情。
-            </p>
-          </div>
-
-          <div className="login-features">
-            {FEATURES.map((feature) => (
-              <div key={feature.title} className="login-feature">
-                <span className="login-feature-icon">
-                  <Icon name={feature.icon} size={16} />
-                </span>
-                <h3>{feature.title}</h3>
-                <p>{feature.desc}</p>
-              </div>
-            ))}
-          </div>
+          <h1 className="login-quote">一册往来，<br />记下每份心意。</h1>
+          <p className="login-sub">和家人一起记礼金，查往来，安排回礼。</p>
         </div>
       </section>
 
@@ -225,19 +184,19 @@ export default function LoginPage() {
               礼
             </span>
             <div className="brand-name" style={{ fontSize: 17 }}>
-              礼尚 · 人情账本
+              礼尚往来
             </div>
           </div>
 
           <div>
-            <h2 className="login-title">手机快捷登录</h2>
-            <p className="login-desc">无需预先注册，首次验证即自动开通家庭账簿</p>
+            <h2 className="login-title">登录家庭账本</h2>
+            <p className="login-desc">使用手机号登录，首次验证后自动创建账本</p>
           </div>
 
           <div className="field">
             <div className="row between">
               <span className="label">手机号码</span>
-              <span className="caption">内部账号可填 admin</span>
+              {SHOW_DEMO_HINT && <span className="caption">演示账号 admin</span>}
             </div>
             <div className="input-affix">
               <span className="input-affix-prefix">
@@ -247,6 +206,7 @@ export default function LoginPage() {
                 className={`input ${isAdmin ? "" : "mono"}`}
                 inputMode={isAdmin ? "text" : "numeric"}
                 maxLength={11}
+                aria-label="手机号码"
                 placeholder="13812348821"
                 value={account}
                 onChange={(event) => handleAccountChange(event.target.value)}
@@ -266,6 +226,7 @@ export default function LoginPage() {
                   className="input"
                   inputMode="numeric"
                   maxLength={6}
+                  aria-label="短信验证码"
                   placeholder="••••••"
                   value={code}
                   onChange={(event) =>
@@ -330,7 +291,7 @@ export default function LoginPage() {
                 <br />
               </>
             ) : null}
-            礼尚 · 东方家庭人情数字账本
+            礼尚往来 · 家庭礼金账本
           </p>
         </form>
       </section>

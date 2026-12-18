@@ -127,6 +127,7 @@ export function RecordDialogProvider({ children }: { children: ReactNode }) {
     if (!open || !ledgerId) return;
     let cancelled = false;
     setContactsLoading(true);
+    setError(null);
 
     // 输入时防抖，避免每个字符都打一次接口
     const timer = window.setTimeout(
@@ -144,7 +145,13 @@ export function RecordDialogProvider({ children }: { children: ReactNode }) {
               setContactId((prev) => prev || data.items[0].id);
             }
           })
-          .catch(() => undefined)
+          .catch(() => {
+            if (!cancelled) {
+              setContacts([]);
+              setContactId("");
+              setError("亲友加载失败，请重新搜索或稍后重试");
+            }
+          })
           .finally(() => {
             if (!cancelled) setContactsLoading(false);
           });
@@ -239,7 +246,11 @@ export function RecordDialogProvider({ children }: { children: ReactNode }) {
             relationTag: newContactTag.trim() || undefined,
           },
         });
+        // 后续入账若失败，重试时复用已建好的档案。
         finalContactId = created.contact.id;
+        setContactId(finalContactId);
+        setCreatingContact(false);
+        setContactQuery("");
         setContacts((prev) => [created.contact, ...prev]);
       }
 
@@ -309,7 +320,7 @@ export function RecordDialogProvider({ children }: { children: ReactNode }) {
         subtitle={
           target === "plan"
             ? "未来的事，先把礼金备出来，不计入当前收支"
-            : "礼尚往来 · 取日明晦"
+            : "选择收礼或送礼，填写金额和亲友"
         }
         wide
         footer={
@@ -388,7 +399,10 @@ export function RecordDialogProvider({ children }: { children: ReactNode }) {
               type="button"
               className="caption"
               style={{ background: "none", border: "none", color: "var(--primary)" }}
-              onClick={() => setCreatingContact((prev) => !prev)}
+              onClick={() => {
+                setCreatingContact((prev) => !prev);
+                setSettlesRecordId("");
+              }}
             >
               {creatingContact ? "从名册选择" : "＋ 新增亲友"}
             </button>
@@ -402,13 +416,20 @@ export function RecordDialogProvider({ children }: { children: ReactNode }) {
                 value={newContactName}
                 onChange={(event) => setNewContactName(event.target.value)}
               />
-              <input
-                className="input"
-                placeholder="关系（选填）"
+              <select
+                className="select"
+                aria-label="亲友分组"
                 style={{ maxWidth: 130 }}
                 value={newContactTag}
                 onChange={(event) => setNewContactTag(event.target.value)}
-              />
+              >
+                <option value="">未分组</option>
+                {CONTACT_GROUPS.map((group) => (
+                  <option key={group} value={group}>
+                    {CONTACT_GROUP_LABELS[group]}
+                  </option>
+                ))}
+              </select>
             </div>
           ) : (
             <div className="col" style={{ gap: 8 }}>
@@ -518,7 +539,8 @@ export function RecordDialogProvider({ children }: { children: ReactNode }) {
               <option value="">不关联，仅记一笔送出</option>
               {pendingTargets.map((record) => (
                 <option key={record.id} value={record.id}>
-                  {formatDate(record.occurredAt)} · {record.sceneLabel} · {money(record.amountCents)}
+                  {formatDate(record.occurredAt)} · {record.sceneLabel} ·{" "}
+                  {money(record.amountCents)}
                 </option>
               ))}
             </select>
@@ -592,9 +614,8 @@ export function RecordDialogProvider({ children }: { children: ReactNode }) {
           <div className="notice">
             <Icon name="info" size={16} />
             <span>
-              当前与「{person(selectedContact.name)}」净差额{" "}
-              {money(selectedContact.stats.netCents)}，待回礼{" "}
-              {selectedContact.stats.unsettledReceivedCount} 笔。
+              当前与「{person(selectedContact.name)}」净差额 {money(selectedContact.stats.netCents)}
+              ，待回礼 {selectedContact.stats.unsettledReceivedCount} 笔。
             </span>
           </div>
         ) : null}

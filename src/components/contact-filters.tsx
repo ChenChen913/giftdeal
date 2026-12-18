@@ -150,7 +150,7 @@ export function ContactFilters({
   /**
    * 手机端 4 行分类（人群 10 项、礼金 6 项…）会换行成 226px 高的密集墙，
    * 把亲友列表挤出首屏。这里默认收起成一行「筛选」摘要，展开后每行横向滑动。
-   * 桌面端由 CSS 强制始终展开，交互与改动前完全一致。
+   * 桌面端也可展开筛选。
    */
   const [open, setOpen] = useState(false);
   const activeLabels = [

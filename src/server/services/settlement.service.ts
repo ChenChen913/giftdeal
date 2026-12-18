@@ -11,7 +11,7 @@ import { recordToDto } from "@/server/mappers/record.mapper";
 import { contact, record } from "@/server/schema";
 
 const recordWith = {
-  contact: { columns: { id: true, name: true, relationTag: true } },
+  contact: { columns: { id: true, name: true, relationTag: true, deletedAt: true } },
   settledRecord: { columns: { id: true } },
 } as const;
 
@@ -34,11 +34,14 @@ export async function getContactSettlement(
   range: { from?: string; to?: string } = {},
 ) {
   const contactRows = await db
-    .select({ id: contact.id, name: contact.name, relationTag: contact.relationTag, deletedAt: contact.deletedAt })
+    .select({
+      id: contact.id,
+      name: contact.name,
+      relationTag: contact.relationTag,
+      deletedAt: contact.deletedAt,
+    })
     .from(contact)
-    .where(
-      and(eq(contact.id, contactId), eq(contact.ledgerId, ctx.ledgerId)),
-    )
+    .where(and(eq(contact.id, contactId), eq(contact.ledgerId, ctx.ledgerId)))
     .limit(1);
   const contactRow = contactRows[0];
   if (!contactRow) throw new AppError("NOT_FOUND");
@@ -144,11 +147,18 @@ export async function listPendingReturns(
       offset: (input.page - 1) * input.pageSize,
       limit: input.pageSize,
     }),
-    db.select({ total: sum(record.amountCents), n: count() }).from(record).where(where),
+    db
+      .select({ total: sum(record.amountCents), n: count() })
+      .from(record)
+      .where(where),
   ]);
 
   return {
-    items: rows.map((row) => ({ ...recordToDto(row), daysSince: daysSince(row.occurredAt) })),
+    items: rows.map((row) => ({
+      ...recordToDto(row),
+      contactArchived: !!row.contact.deletedAt,
+      daysSince: daysSince(row.occurredAt),
+    })),
     total: Number(totalRows[0]?.n ?? 0),
     summary: {
       totalCount: Number(aggregate[0]?.n ?? 0),

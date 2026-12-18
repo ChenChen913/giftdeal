@@ -178,16 +178,14 @@ export async function createRecord(ctx: LedgerContext, input: CreateRecordInput)
   });
 }
 
-export async function updateRecord(
-  ctx: LedgerContext,
-  recordId: string,
-  input: UpdateRecordInput,
-) {
+export async function updateRecord(ctx: LedgerContext, recordId: string, input: UpdateRecordInput) {
   return db.transaction(async (tx) => {
     const existing = await tx
       .select({ id: record.id })
       .from(record)
-      .where(and(eq(record.id, recordId), eq(record.ledgerId, ctx.ledgerId), isNull(record.deletedAt)))
+      .where(
+        and(eq(record.id, recordId), eq(record.ledgerId, ctx.ledgerId), isNull(record.deletedAt)),
+      )
       .limit(1);
     if (existing.length === 0) throw new AppError("NOT_FOUND");
 
@@ -215,20 +213,14 @@ export async function updateRecord(
       .set({
         ...(input.amountCents !== undefined ? { amountCents: input.amountCents } : {}),
         ...(input.scene !== undefined ? { scene: input.scene } : {}),
-        ...(input.occurredAt !== undefined
-          ? { occurredAt: parseDateOnly(input.occurredAt) }
-          : {}),
+        ...(input.occurredAt !== undefined ? { occurredAt: parseDateOnly(input.occurredAt) } : {}),
         ...(input.note !== undefined ? { note: input.note } : {}),
         ...(input.eventId !== undefined ? { eventId: input.eventId } : {}),
         updatedAt: new Date(),
       })
       // 带上 ledgerId / deletedAt：即使并发删除了记录，也不会被这次更新「复活」
       .where(
-        and(
-          eq(record.id, recordId),
-          eq(record.ledgerId, ctx.ledgerId),
-          isNull(record.deletedAt),
-        ),
+        and(eq(record.id, recordId), eq(record.ledgerId, ctx.ledgerId), isNull(record.deletedAt)),
       )
       .returning({ id: record.id });
 
@@ -269,19 +261,18 @@ export async function deleteRecord(ctx: LedgerContext, recordId: string) {
        * （送出行自己的 settledByRecordId 恒为 null，之前那版判断是死代码，
        * 删掉用于结清的送出行不会让收礼回退成待回礼）。
        */
-      const settledRows = await tx
-        .select({ id: record.id })
-        .from(record)
-        .where(and(eq(record.settledByRecordId, target.id), isNull(record.deletedAt)))
-        .limit(1);
-
-      if (settledRows[0]) {
-        affectedRecordId = settledRows[0].id;
-        await tx
-          .update(record)
-          .set({ settledAt: null, settledByRecordId: null, updatedAt: now })
-          .where(eq(record.id, affectedRecordId));
-      }
+      const [released] = await tx
+        .update(record)
+        .set({ settledAt: null, settledByRecordId: null, updatedAt: now })
+        .where(
+          and(
+            eq(record.ledgerId, ctx.ledgerId),
+            eq(record.settledByRecordId, target.id),
+            isNull(record.deletedAt),
+          ),
+        )
+        .returning({ id: record.id });
+      affectedRecordId = released?.id ?? null;
     } else if (target.settledByRecordId) {
       // 删掉被结清的收礼记录 → 告诉调用方是哪条送出行解除了结清
       affectedRecordId = target.settledByRecordId;
@@ -293,16 +284,10 @@ export async function deleteRecord(ctx: LedgerContext, recordId: string) {
         deletedAt: now,
         updatedAt: now,
         // 收到记录自身携带结清外键，软删时一并清空，避免反向关系指向已删数据
-        ...(target.direction === "RECEIVED"
-          ? { settledAt: null, settledByRecordId: null }
-          : {}),
+        ...(target.direction === "RECEIVED" ? { settledAt: null, settledByRecordId: null } : {}),
       })
       .where(
-        and(
-          eq(record.id, recordId),
-          eq(record.ledgerId, ctx.ledgerId),
-          isNull(record.deletedAt),
-        ),
+        and(eq(record.id, recordId), eq(record.ledgerId, ctx.ledgerId), isNull(record.deletedAt)),
       );
 
     return { deleted: true, relatedRecordId: affectedRecordId };
@@ -313,7 +298,9 @@ export async function settleRecord(ctx: LedgerContext, recordId: string) {
   const rows = await db
     .select({ id: record.id, direction: record.direction })
     .from(record)
-    .where(and(eq(record.id, recordId), eq(record.ledgerId, ctx.ledgerId), isNull(record.deletedAt)))
+    .where(
+      and(eq(record.id, recordId), eq(record.ledgerId, ctx.ledgerId), isNull(record.deletedAt)),
+    )
     .limit(1);
   const target = rows[0];
   if (!target) throw new AppError("NOT_FOUND");
@@ -346,7 +333,9 @@ export async function unsettleRecord(ctx: LedgerContext, recordId: string) {
   const rows = await db
     .select({ id: record.id, direction: record.direction, settledAt: record.settledAt })
     .from(record)
-    .where(and(eq(record.id, recordId), eq(record.ledgerId, ctx.ledgerId), isNull(record.deletedAt)))
+    .where(
+      and(eq(record.id, recordId), eq(record.ledgerId, ctx.ledgerId), isNull(record.deletedAt)),
+    )
     .limit(1);
   const target = rows[0];
   if (!target) throw new AppError("NOT_FOUND");

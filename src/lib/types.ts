@@ -82,7 +82,7 @@ export type RecordItem = {
   updatedAt: string;
 };
 
-export type PendingItem = RecordItem & { daysSince: number };
+export type PendingItem = RecordItem & { daysSince: number; contactArchived: boolean };
 
 export type PageResult<T> = {
   items: T[];

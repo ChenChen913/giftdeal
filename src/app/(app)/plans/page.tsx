@@ -84,7 +84,7 @@ export default function PlansPage() {
         <div>
           <h1>人情预备</h1>
           <div className="caption" style={{ marginTop: 2 }}>
-            已知未来要办的事，提前把这笔礼金备出来
+            提前安排礼金，完成并入账后计入收支
           </div>
         </div>
         <div className="ledger-head-actions">

@@ -15,7 +15,7 @@ export default function ContactDetailPage() {
         <div>
           <h1>人情对账</h1>
           <div className="caption" style={{ marginTop: 2 }}>
-            理清双向礼数往还，知恩记谊，从容答礼
+            按亲友查看每一笔收礼、送礼和差额
           </div>
         </div>
       </div>
@@ -24,7 +24,7 @@ export default function ContactDetailPage() {
         <div className="desktop-only">
           <ContactList activeId={contactId} />
         </div>
-        <ContactDetail contactId={contactId} />
+        <ContactDetail key={contactId} contactId={contactId} />
       </div>
     </div>
   );

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { Icon } from "@/components/icons";
 import { useLedger, useToast, usePrivacy } from "@/components/providers";
@@ -10,7 +10,7 @@ import { RecordDeleteDialog, RecordEditDialog } from "@/components/record-edit-d
 import { Avatar, Empty, LoadingBlock, Spinner } from "@/components/ui";
 import { allPages, api, ApiError } from "@/lib/api";
 import { contactGroupLabel } from "@/lib/constants";
-import {formatDate, SCENE_TONE} from "@/lib/format";
+import { formatDate, SCENE_TONE } from "@/lib/format";
 import type { PendingItem } from "@/lib/types";
 
 type SortKey = "oldest" | "amount";
@@ -22,7 +22,10 @@ export default function PendingPage() {
   const { money, person, note: maskNote } = usePrivacy();
 
   const [items, setItems] = useState<PendingItem[]>([]);
-  const summary = { totalCount: items.length, totalCents: items.reduce((sum, r) => sum + r.amountCents, 0) };
+  const summary = {
+    totalCount: items.length,
+    totalCents: items.reduce((sum, r) => sum + r.amountCents, 0),
+  };
   const [visible, setVisible] = useState(50);
   const [error, setError] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -31,22 +34,29 @@ export default function PendingPage() {
   const [editing, setEditing] = useState<PendingItem | null>(null);
   const [deleting, setDeleting] = useState<PendingItem | null>(null);
 
+  const requestId = useRef(0);
   const load = useCallback(async () => {
     if (!ledgerId) return;
+    const request = ++requestId.current;
     setLoading(true);
     setError(false);
     try {
-      const data = await allPages<PendingItem>("/api/v1/pending-returns?pageSize=500", { ledgerId });
-      setItems(data.items);
+      const data = await allPages<PendingItem>("/api/v1/pending-returns?pageSize=500", {
+        ledgerId,
+      });
+      if (request === requestId.current) setItems(data.items);
     } catch {
-      setError(true);
+      if (request === requestId.current) setError(true);
     } finally {
-      setLoading(false);
+      if (request === requestId.current) setLoading(false);
     }
   }, [ledgerId]);
 
   useEffect(() => {
     void load();
+    return () => {
+      requestId.current++;
+    };
   }, [load, overview]);
 
   const sorted = useMemo(() => {
@@ -80,7 +90,7 @@ export default function PendingPage() {
         <div>
           <h1>待回礼清单</h1>
           <div className="caption" style={{ marginTop: 2 }}>
-            礼数未结 · 敬意尚存，专治「来而不往非礼也」
+            查看尚未回礼的收礼记录，按时间或金额排序
           </div>
         </div>
       </div>
@@ -124,9 +134,7 @@ export default function PendingPage() {
       <div className="card">
         <div className="card-head">
           <h2 className="section-title">待回礼明细</h2>
-          <span className="caption">
-            {summary.totalCount} 笔
-          </span>
+          <span className="caption">{summary.totalCount} 笔</span>
           <div className="tabs" style={{ marginLeft: "auto" }}>
             <button
               type="button"
@@ -145,7 +153,11 @@ export default function PendingPage() {
           </div>
         </div>
 
-        {error ? <button className="btn btn-ghost" onClick={() => void load()}>加载失败，重试</button> : loading ? (
+        {error ? (
+          <button className="btn btn-ghost" onClick={() => void load()}>
+            加载失败，重试
+          </button>
+        ) : loading ? (
           <LoadingBlock rows={5} />
         ) : sorted.length === 0 ? (
           <Empty
@@ -195,55 +207,65 @@ export default function PendingPage() {
                   {busyId === record.id ? <Spinner /> : <Icon name="check" size={13} />}
                   标记已还
                 </button>
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={() =>
-                    openRecord({
-                      direction: "GIVEN",
-                      contactId: record.contactId,
-                      settlesRecordId: record.id,
-                    })
-                  }
-                >
-                  <Icon name="arrowRight" size={13} />
-                  去记一笔还礼
-                </button>
+                {record.contactArchived ? (
+                  <Link className="btn btn-quiet btn-sm" href={`/contacts/${record.contactId}`}>
+                    已归档 · 查看往来
+                  </Link>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() =>
+                        openRecord({
+                          direction: "GIVEN",
+                          contactId: record.contactId,
+                          settlesRecordId: record.id,
+                        })
+                      }
+                    >
+                      <Icon name="arrowRight" size={13} />
+                      去记一笔还礼
+                    </button>
 
-                <div className="row" style={{ gap: 2 }}>
-                  <button
-                    type="button"
-                    className="icon-btn"
-                    style={{ width: 26, height: 26 }}
-                    title="编辑这笔礼金"
-                    aria-label="编辑这笔礼金"
-                    onClick={() => setEditing(record)}
-                  >
-                    <Icon name="edit" size={13} />
-                  </button>
-                  <button
-                    type="button"
-                    className="icon-btn"
-                    style={{ width: 26, height: 26 }}
-                    title="删除这笔礼金"
-                    aria-label="删除这笔礼金"
-                    onClick={() => setDeleting(record)}
-                  >
-                    <Icon name="trash" size={13} />
-                  </button>
-                </div>
+                    <div className="row" style={{ gap: 2 }}>
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        style={{ width: 26, height: 26 }}
+                        title="编辑这笔礼金"
+                        aria-label="编辑这笔礼金"
+                        onClick={() => setEditing(record)}
+                      >
+                        <Icon name="edit" size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        style={{ width: 26, height: 26 }}
+                        title="删除这笔礼金"
+                        aria-label="删除这笔礼金"
+                        onClick={() => setDeleting(record)}
+                      >
+                        <Icon name="trash" size={13} />
+                      </button>
+                    </div>
+                  </>
+                )}
               </div>
             </div>
           ))
         )}
-        {!error && !loading && visible < items.length && <button className="btn btn-ghost btn-block" onClick={() => setVisible(n=>n+50)}>加载更多待回礼</button>}
+        {!error && !loading && visible < items.length && (
+          <button className="btn btn-ghost btn-block" onClick={() => setVisible((n) => n + 50)}>
+            加载更多待回礼
+          </button>
+        )}
       </div>
 
       <div className="notice">
         <Icon name="info" size={16} style={{ flex: "none", marginTop: 1 }} />
-        <span>
-          标记已还只会从待回礼清单移除，历史收支保持不变。
-        </span>
+        <span>标记已还只会从待回礼清单移除，历史收支保持不变。</span>
       </div>
 
       <RecordEditDialog
