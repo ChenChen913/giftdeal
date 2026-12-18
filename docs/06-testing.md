@@ -4,14 +4,15 @@
 
 ---
 
-## 1. 三层测试
+## 1. 测试分层
 
 | 层 | 工具 | 跑什么 | 依赖 |
 |---|---|---|---|
 | 单元 | Node Test Runner + tsx | 日期、金额、遮罩、环境判定矩阵、密码/URL/密钥校验 | 无 |
 | 服务层 | Node Test Runner + PGlite | 结清、预备并发、邀请、软删除、统计、限流、schema 一致性 | 临时 PGlite（自动起停） |
+| 多连接 | Node + PostgreSQL 17 | 预备修改与完成、重复完成、记录写入与归档互斥 | 独立 `TEST_POSTGRES_URL` |
 | 接口 | `scripts/smoke.mjs` | 真实 HTTP 契约（登录 → 记账 → 结清 → 邀请 → 隐私） | 已迁移 + seed 的库 + 已启动服务 |
-| 浏览器 | Playwright (Chromium) | 登录、记一笔、对账、结清、预备、邀请、移动端导航 | 生产构建 + 独立 PGlite |
+| 浏览器 | Playwright (Chromium) | 登录、记一笔、对账、结清、预备、邀请、移动端导航 | 独立测试构建 + 独立 PGlite |
 
 ---
 
@@ -42,7 +43,7 @@ const recordService = await import("@/server/services/record.service");
 - **能验证**：重复操作的条件更新、事务回滚（故障注入）、幂等性；
 - **不能验证**：真正多连接并发下的锁竞争与隔离级别。
 
-生产数据库（Postgres / Neon）支持完整并发；服务层的防重逻辑依赖 `WHERE settled_at IS NULL`、`WHERE status = 'PLANNED'` 这类条件更新，在真实并发下由行锁保证只有一个请求成功。这一点在代码层可审查，但本地没有真实多连接环境复现。
+见[多连接回归](#postgresql-多连接回归)。该套件通过真实 PostgreSQL 的 `pg_locks` 确认连接处于等待状态，再释放锁并验证结果。
 
 ---
 
@@ -119,10 +120,14 @@ const recordService = await import("@/server/services/record.service");
 | `tests/rate-limit.test.ts` | 同 IP 发送第 6 次 429、验证第 11 次 429、不同 IP 隔离、换 IP 不能绕过手机号冷却、多值 XFF 共享桶、跨进程共享计数、存储异常拒绝请求 |
 | `tests/schema-consistency.test.ts` | Drizzle 与迁移后的真实库列名/可空性/默认值一致、关键唯一索引存在 |
 
+`tests/ledger-regression.test.ts` 覆盖归档后入账限制、JSON v2 回读、跨页统计、检索及实际日期边界。
+
 ### 3.6 E2E（`e2e/*.spec.ts`）
 
 | 用例 | 覆盖 |
 |---|---|
+| 账本和状态同步 | 重登默认账本、跨桌面和手机切换、结清与撤销、改额及归档、分组搜索 |
+| 24 种视口 | 登录、8 个账本页面、邀请、隐私验证、切换菜单与记礼弹窗，见[实测记录](09-verification.md) |
 | 登录开通账本 | 手机号 + 固定码 + 协议勾选 → 默认账本 |
 | 隐私模式 | 错误密码提示 → 正确解锁 → 真实金额 → 再次隐藏 |
 | 错误验证码 | 不能登录 |
@@ -177,10 +182,11 @@ E2E 的隔离方式：
 
 ## 5. CI
 
-`.github/workflows/ci.yml` 两个 job：
+[GitHub Actions](../.github/workflows/ci.yml) 在 main 推送、拉取请求或手动触发时执行以下任务。
 
-1. `verify`：`npm ci` → `typecheck` → `npm test` → 严格 `build`（该步骤单独注入 https 生产域名）→ `check:prod-guard` → `build:test` → 起 PGlite + migrate + diff + seed + start → `smoke`；
-2. `e2e`：`npm ci` → 安装 Chromium → `build` → `test:e2e` → 失败时上传报告。
+1. `verify` 安装依赖，运行类型、单元及服务层检查，严格构建与启动约束、测试构建、数据库迁移与结构比对、演示数据及冒烟。
+2. `e2e` 安装 Chromium，运行 `npm run test:e2e`，失败时上传报告。
+3. `postgres` 启动独立 PostgreSQL 17 服务，运行 `npm run test:postgres`。
 
 CI 显式设置 `APP_ENV=test`，但严格构建产物在运行时会拒绝 test：所以冒烟/E2E 使用带内联标记的 `build:test` 产物。真实生产（`APP_ENV=production`）会在启动自检阶段拒绝 mock 短信与固定验证码。
 

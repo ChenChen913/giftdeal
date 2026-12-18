@@ -8,6 +8,8 @@
   <img src="docs/screenshots/desktop-dashboard.png" alt="桌面看板" width="760" />
 </p>
 
+[手机看板](docs/screenshots/mobile-dashboard.png) · [登录页](docs/screenshots/login.png) · [审查报告](docs/07-project-review.md) · [修复规格](docs/08-giftdeal.spec.md) · [本轮验收](docs/09-verification.md)
+
 ---
 
 ## 目录
@@ -56,11 +58,12 @@
 
 | 套件 | 数量 | 命令 |
 |---|---|---|
-| 单元 + 服务层测试 | **113** | `npm test` |
+| 单元 + 服务层测试 | **117** | `npm test` |
 | 接口冒烟 | **70** | `npm run smoke` |
-| Playwright E2E | **15** | `npm run test:e2e` |
+| Playwright E2E | **19** | `npm run test:e2e` |
+| PostgreSQL 多连接 | 独立执行 | `npm run test:postgres` |
 
-> 数字以当前 `main` 的实际输出为准；CI 会跑同样的三套。
+浏览器套件包含一个覆盖 24 种视口的用例。运行环境、截图和范围见[验收记录](docs/09-verification.md)。
 
 ---
 
@@ -80,7 +83,7 @@
 | 人生大事时间线 | 事件汇总（收 / 送 / 净额 / 参与人数）、明细、软删除解绑 | E2E · 服务层 |
 | 人情预备 | 增删改、完成并入账、仅标记完成、并发完成保护 | E2E · 冒烟 · 服务层 |
 | 隐私遮罩与二次验证 | 金额 / 姓名 / 备注遮罩，HMAC Cookie 解锁 8 小时，失败锁定 | E2E · 服务层 |
-| 数据导出 | 需先解锁隐私模式，导出全量 JSON | 冒烟 |
+| 数据导出 | 解锁后导出 JSON v2，含事件、结清关系与归档引用 | 冒烟 |
 | 邀请加入账本 | 一次性链接、过期 / 撤销 / 已用状态、重复接受幂等 | E2E · 服务层 · 冒烟 |
 
 ### 已实现但尚未做真实环境验证
@@ -119,7 +122,7 @@
 | 迁移 | Prisma Migrate（仅 DDL） | `prisma/migrations/*.sql`，运行时不依赖 Prisma Client |
 | 认证 | Better Auth 1.7 | 手机号 + 短信验证码，会话存库 |
 | 校验 | Zod 4 | 入参在 route 层解析，服务层收结构化类型 |
-| 测试 | Node Test Runner + PGlite / Playwright | 服务层跑真实 SQL；E2E 跑生产构建 |
+| 测试 | Node Test Runner + PGlite / Playwright | 服务层跑真实 SQL，浏览器使用独立测试构建 |
 | 部署 | Vercel + Neon（文档主线） | Workers 走 `cf:*` 脚本，未验证 |
 
 > **为什么运行时用 Drizzle、迁移仍用 Prisma**：Prisma 7 的查询编译器是 WASM，Next 的 webpack 与 Workers 运行时都不兼容；Drizzle 是纯 TS，且能保留交互式事务。迁移继续用 Prisma Migrate，是因为 `prisma migrate deploy` 的版本管理与幂等性已经够用，没必要再造一套 DDL 工具。
@@ -358,11 +361,12 @@ TRUSTED_IP_HEADERS=x-real-ip          # 平台会覆盖该头时（Cloudflare �
 ## 测试
 
 ```bash
-npm test              # 113 项：环境守卫 / 结清 / 预备并发 / 邀请 / 限流 / 日志脱敏 / schema 一致性 / 默认账本初始化与环境隔离
+npm test              # 117 项：环境守卫 / 结清 / 预备并发 / 邀请 / 限流 / 日志脱敏 / schema 一致性 / 默认账本初始化与环境隔离
+npm run test:postgres # 指定 TEST_POSTGRES_URL，仅在独立测试库执行
 npm run build         # 严格生产构建（需 NEXT_PUBLIC_APP_URL=https://<生产域名>）
 npm run check:prod-guard                                              # 生产矩阵 A/B/B2/C
 npm run build:test && node scripts/check-prod-guard.mjs test-build    # 测试构建矩阵 D/E
-npm run test:e2e      # 15 项浏览器流程（内部会先 npm run build:test）
+npm run test:e2e      # 19 项浏览器流程（内部会先 npm run build:test）
 npm run smoke         # 70 项接口契约（需先启动测试构建并 seed）
 npm run db:cleanup -- --dry-run   # 限流表清理预演；去掉 --dry-run 才真删
 npm run cf:build      # Cloudflare / OpenNext 产物构建
@@ -409,7 +413,7 @@ npm run cf:build      # Cloudflare / OpenNext 产物构建
 - 记录创建后 `contactId` / `direction` 不可改（避免结清关系错乱），要改请删除后重建。
 - 账本管理员不能直接退出，必须先转让；账本本身不能删除。
 - 隐私密码是全局共享的，不是每人一个；解锁后 8 小时内有效。
-- 生产限流是进程内 + 数据库混合：短信按 IP 的限制依赖 Better Auth 的内存存储，多实例下按实例计算；隐私密码锁定与手机号冷却已经落库。
+- 短信 IP 限流、手机号冷却和隐私密码失败计数存入数据库。部署时需核对受信任的代理和请求头。
 - Cloudflare Workers 构建与真实短信下发尚未验证。
 
 ---

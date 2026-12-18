@@ -389,7 +389,8 @@ await authClient.signOut();    // POST /api/auth/sign-out
 
 | 参数 | 类型 | 默认 | 说明 |
 |---|---|---|---|
-| `q` | string | — | 姓名模糊搜索（大小写不敏感，`ILIKE %q%`），1–30 字符 |
+| `q` | string | — | 姓名、关系标签或分组中文名称，最长 30 字符 |
+| `archived` | boolean | `false` | 传 `true` 时仅查归档档案，电话与备注置空 |
 | `sort` | `recent` \| `name` | `recent` | `recent` = 最近有礼金往来优先（无记录排最后）；`name` = 姓名升序 |
 | `page` / `pageSize` | int | 1 / 20 | — |
 
@@ -690,6 +691,7 @@ await authClient.signOut();    // POST /api/auth/sign-out
 }
 ```
 
+- `contactArchived` 为真时保留待回礼信息和手动结清入口，禁止为这位亲友新增流水。
 - `daysSince`：距今天数，服务端计算，避免前端时区问题
 - `summary` 统计的是**全部符合条件的记录**，不是当前页
 
@@ -856,6 +858,8 @@ await authClient.signOut();    // POST /api/auth/sign-out
 出参 `200`：`{ "plan": Plan }`。
 错误：`400 VALIDATION_ERROR`（一个字段都没给）、`404 NOT_FOUND`、`409 CONFLICT`（**已完成的预备不允许再改**）。
 
+编辑时建议带上读取到的 `version`，若该版本已过期，返回 `409 CONFLICT`。仅传版本不能代替修改内容。
+
 > `contactId` 创建后不可改：换人等于换一笔事，请删除重建。
 
 ### 10.6 DELETE /api/v1/plans/{planId}
@@ -869,6 +873,7 @@ await authClient.signOut();    // POST /api/auth/sign-out
 
 | 字段 | 类型 | 默认 | 说明 |
 |---|---|---|---|
+| `version` | ISO 8601 毫秒时间戳 | 可选 | 使用服务端返回值。过期返回 409，重新读取后再确认 |
 | `createRecord` | boolean | `true` | 是否同时生成 `Record`；礼金早已单独记过时传 `false` |
 | `occurredAt` | `YYYY-MM-DD` | 今天 | 实际发生日期（仅 `createRecord=true` 有效） |
 | `amountCents` | int | `plannedCents` | 实际金额，允许与预计不同（仅 `createRecord=true` 有效） |
@@ -1038,7 +1043,9 @@ await authClient.signOut();    // POST /api/auth/sign-out
 | `ledger` | 账本基本信息 |
 | `members` | 成员（不含手机号） |
 | `contacts` | 未删除的亲友 |
-| `records` | 未删除的记录，含 `amountCents` / `amountYuan` / `sceneLabel` / `occurredAt` |
+| `archivedContacts` | 仍被引用的归档亲友，仅含 `id` 和 `archived` |
+| `events` | 有效事件，包含无流水的事件 |
+| `records` | 有效记录，含分币金额、日期、`eventId` 和 `settledByRecordId` |
 | `plans` | 未删除的人情预备 |
 
 单次上限 20000 笔记录，超出返回 `409 CONFLICT`。
