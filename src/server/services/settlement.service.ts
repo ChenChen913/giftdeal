@@ -34,10 +34,10 @@ export async function getContactSettlement(
   range: { from?: string; to?: string } = {},
 ) {
   const contactRows = await db
-    .select({ id: contact.id, name: contact.name, relationTag: contact.relationTag })
+    .select({ id: contact.id, name: contact.name, relationTag: contact.relationTag, deletedAt: contact.deletedAt })
     .from(contact)
     .where(
-      and(eq(contact.id, contactId), eq(contact.ledgerId, ctx.ledgerId), isNull(contact.deletedAt)),
+      and(eq(contact.id, contactId), eq(contact.ledgerId, ctx.ledgerId)),
     )
     .limit(1);
   const contactRow = contactRows[0];
@@ -117,7 +117,8 @@ export async function getContactSettlement(
     lastOccurredAt,
   };
 
-  return { contact: contactRow, summary, records, truncated };
+  const { deletedAt, ...identity } = contactRow;
+  return { contact: identity, archived: !!deletedAt, summary, records, truncated };
 }
 
 /** 待回礼：收到且未结清，拖得最久的排最前 */
@@ -139,7 +140,7 @@ export async function listPendingReturns(
     db.query.record.findMany({
       where,
       with: recordWith,
-      orderBy: [sql`${record.occurredAt} ASC`, sql`${record.createdAt} ASC`],
+      orderBy: [sql`${record.occurredAt} ASC`, sql`${record.createdAt} ASC`, record.id],
       offset: (input.page - 1) * input.pageSize,
       limit: input.pageSize,
     }),

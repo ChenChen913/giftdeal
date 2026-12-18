@@ -43,7 +43,7 @@ export default function EventDetailPage() {
 
   useEffect(() => {
     void load();
-  }, [load, overview?.recordCount]);
+  }, [load, overview]);
 
   /** 按人汇总：谁在这场事里随了多少、随了几笔 */
   const participants = useMemo(() => {
@@ -315,7 +315,7 @@ export default function EventDetailPage() {
         event={event}
         ledgerId={ledgerId ?? ""}
         onClose={() => setEditOpen(false)}
-        onSaved={() => void load()}
+        onSaved={() => void refresh()}
       />
 
       <Modal

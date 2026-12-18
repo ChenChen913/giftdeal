@@ -5,10 +5,10 @@ import { useEffect, useState } from "react";
 import { Icon } from "@/components/icons";
 import { useToast, usePrivacy } from "@/components/providers";
 import { Modal, Spinner } from "@/components/ui";
-import { api, ApiError } from "@/lib/api";
+import { allPages, api, ApiError } from "@/lib/api";
 import { CONTACT_GROUPS, CONTACT_GROUP_LABELS, GIFT_SCENES, SCENE_LABELS } from "@/lib/constants";
 import { todayLocalDateOnly } from "@/lib/date";
-import type { Contact, GiftScene, PageResult, Plan } from "@/lib/types";
+import type { Contact, GiftScene, Plan } from "@/lib/types";
 
 type Mode = "create" | "edit" | "complete";
 
@@ -48,7 +48,7 @@ export function PlanDialog({ open, mode, plan, ledgerId, contacts, onClose, onSa
       setAmount((plan.plannedCents / 100).toString());
       // 提前办完时不要记成未来日期，默认落在今天；已经过期的沿用预计日期
       setOccurredAt(plan.daysUntil > 0 ? todayLocalDateOnly() : plan.expectedAt);
-      setCreateRecord(true);
+      setCreateRecord(!plan.contactArchived);
       return;
     }
 
@@ -106,6 +106,7 @@ export function PlanDialog({ open, mode, plan, ledgerId, contacts, onClose, onSa
           method: "PATCH",
           ledgerId,
           body: {
+            version: plan.version,
             scene,
             plannedCents: cents,
             expectedAt,
@@ -118,6 +119,7 @@ export function PlanDialog({ open, mode, plan, ledgerId, contacts, onClose, onSa
           method: "POST",
           ledgerId,
           body: {
+            version: plan.version,
             createRecord,
             occurredAt,
             amountCents: cents,
@@ -203,7 +205,7 @@ export function PlanDialog({ open, mode, plan, ledgerId, contacts, onClose, onSa
         <div className="notice">
           <Icon name="gift" size={16} style={{ flex: "none", marginTop: 1 }} />
           <span>
-            {person(plan.contact.name)} · {plan.sceneLabel}
+            {plan.contactArchived && "亲友已归档，只能标记完成 · "}{person(plan.contact.name)} · {plan.sceneLabel}
             {plan.note ? ` · ${maskNote(plan.note)}` : ""} · 预计 {plan.expectedAt} ·{" "}
             {money(plan.plannedCents)}
           </span>
@@ -271,6 +273,7 @@ export function PlanDialog({ open, mode, plan, ledgerId, contacts, onClose, onSa
         <label className="row" style={{ gap: 8, alignItems: "flex-start", cursor: "pointer" }}>
           <input
             type="checkbox"
+            disabled={plan?.contactArchived}
             checked={createRecord}
             onChange={(event) => setCreateRecord(event.target.checked)}
             style={{ marginTop: 3, accentColor: "var(--primary-container)" }}
@@ -288,7 +291,7 @@ export function PlanDialog({ open, mode, plan, ledgerId, contacts, onClose, onSa
 
 /** 页面用来拉联系人的小工具 */
 export async function fetchContacts(ledgerId: string): Promise<Contact[]> {
-  const data = await api<PageResult<Contact>>("/api/v1/contacts?pageSize=500&sort=name", {
+  const data = await allPages<Contact>("/api/v1/contacts?pageSize=500&sort=name", {
     ledgerId,
   });
   return data.items;

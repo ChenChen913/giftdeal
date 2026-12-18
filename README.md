@@ -130,20 +130,26 @@
 
 ## 快速开始
 
-### 方式一：零依赖本地演示（推荐）
+### 方式一 · 本机演示
+
+使用 Node.js 22。首次安装前先复制环境文件，安装钩子需要 DIRECT_URL。示例文件指向本机 PGlite 的 55432 端口。已有环境文件时请保留现有设置。
 
 ```bash
-npm install
-npm run dev:local     # 起本地 PGlite 数据库 + Next 开发服务
+# 终端一，在全新副本中执行
+cp -n .env.example .env
+npm ci
+npm run db:local
 ```
 
-首次运行需要建表并灌演示数据（只需一次）：
+等数据库就绪后，在同一目录另开终端。
 
 ```bash
-npm run db:local              # 另开终端，只起数据库（127.0.0.1:55432）
-npx prisma migrate deploy     # 建表
-npm run db:seed               # 演示数据
+npm run db:deploy
+npm run db:seed
+npm run dev
 ```
+
+再次启动时，先关闭上述两个进程，再单独运行 `npm run dev:local`。演示数据只能写入独立演示库。
 
 > 注意：`NEXT_PUBLIC_APP_URL` 等 `NEXT_PUBLIC_*` 变量由 Next 在**构建时内联**，运行时再改不生效；生产部署必须在构建环境里配置正确。
 >

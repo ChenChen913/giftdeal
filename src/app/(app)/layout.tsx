@@ -4,11 +4,12 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, type ReactNode } from "react";
 
 import { AppShell } from "@/components/app-shell";
-import { useAuth } from "@/components/providers";
+import { useAuth, useLedger } from "@/components/providers";
 import { RecordDialogProvider } from "@/components/record-dialog";
 
 export default function AppLayout({ children }: { children: ReactNode }) {
   const { user, loading } = useAuth();
+  const { ledgerId } = useLedger();
   const router = useRouter();
   const pathname = usePathname();
 
@@ -32,7 +33,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
   if (!user) return null;
 
   return (
-    <RecordDialogProvider>
+    <RecordDialogProvider key={ledgerId}>
       <AppShell>{children}</AppShell>
     </RecordDialogProvider>
   );

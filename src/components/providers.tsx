@@ -98,6 +98,11 @@ function LedgerProvider({ children }: { children: ReactNode }) {
   const [overview, setOverview] = useState<Overview | null>(null);
   const [loading, setLoading] = useState(true);
   const mounted = useRef(true);
+  const meRequest = useRef(0);
+  const overviewRequest = useRef(0);
+  const activeLedger = useRef(ledgerId);
+  activeLedger.current = ledgerId;
+  const { toast } = useToast();
 
   useEffect(() => {
     mounted.current = true;
@@ -107,13 +112,14 @@ function LedgerProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const loadMe = useCallback(async () => {
+    const ticket = ++meRequest.current;
     const me = await api<MeResponse>("/api/v1/me");
-    if (!mounted.current) return;
+    if (!mounted.current || ticket !== meRequest.current) return;
     setLedgers(me.ledgers);
 
     const stored = window.localStorage.getItem(LEDGER_KEY);
     const storedValid = stored && me.ledgers.some((item) => item.id === stored);
-    const fallback = me.ledgers[0]?.id ?? me.defaultLedgerId;
+    const fallback = me.ledgers.find(item => item.id === me.defaultLedgerId)?.id ?? me.ledgers[0]?.id ?? null;
 
     // 本地演示同步：development 下若用户从未主动选过账本、默认仍是自动新建的空账本，
     // 而他同时也是 seed 演示账本的成员，就优先展示有数据的那本 —— 手机 / 电脑打开即一致。
@@ -134,6 +140,8 @@ function LedgerProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!user) {
+      ++meRequest.current;
+      ++overviewRequest.current;
       setLedgers([]);
       setLedgerId(null);
       setOverview(null);
@@ -149,10 +157,14 @@ function LedgerProvider({ children }: { children: ReactNode }) {
   }, [user, loadMe]);
 
   const loadOverview = useCallback(async (id: string) => {
+    if (activeLedger.current !== id) return;
+    const ticket = ++overviewRequest.current;
+    const current = () => mounted.current && activeLedger.current === id && ticket === overviewRequest.current;
     try {
       const data = await api<Overview>("/api/v1/overview", { ledgerId: id });
-      if (mounted.current) setOverview(data);
+      if (current()) setOverview(data);
     } catch (error) {
+      if (!current()) return;
       if (error instanceof ApiError && error.status === 403) {
         setOverview(null);
         return;
@@ -163,19 +175,24 @@ function LedgerProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!ledgerId) return;
-    void loadOverview(ledgerId).catch(() => undefined);
-  }, [ledgerId, loadOverview]);
+    void loadOverview(ledgerId).catch(() => toast("账本概览加载失败，请刷新", "error"));
+  }, [ledgerId, loadOverview, toast]);
 
   const switchLedger = useCallback((id: string) => {
     window.localStorage.setItem(LEDGER_KEY, id);
+    if (id !== activeLedger.current) setOverview(null);
     setLedgerId(id);
   }, []);
 
   const refresh = useCallback(async () => {
     if (!user) return;
-    await loadMe();
-    if (ledgerId) await loadOverview(ledgerId);
-  }, [user, ledgerId, loadMe, loadOverview]);
+    try {
+      await loadMe();
+      if (ledgerId) await loadOverview(ledgerId);
+    } catch {
+      toast("未能刷新账本，请重新加载后核对", "error");
+    }
+  }, [user, ledgerId, loadMe, loadOverview, toast]);
 
   const setDefaultLedger = useCallback(
     async (id: string) => {
@@ -203,7 +220,7 @@ function LedgerProvider({ children }: { children: ReactNode }) {
       ledgerId,
       ledgers,
       currentLedger: ledgers.find((item) => item.id === ledgerId) ?? null,
-      overview,
+      overview: overview?.ledgerId === ledgerId ? overview : null,
       loading,
       switchLedger,
       refresh,
@@ -391,12 +408,12 @@ export function useToast() {
 
 export function Providers({ children }: { children: ReactNode }) {
   return (
-    <AuthProvider>
-      <LedgerProvider>
-        <PrivacyProvider>
-          <ToastProvider>{children}</ToastProvider>
-        </PrivacyProvider>
-      </LedgerProvider>
-    </AuthProvider>
+    <ToastProvider>
+      <AuthProvider>
+        <LedgerProvider>
+          <PrivacyProvider>{children}</PrivacyProvider>
+        </LedgerProvider>
+      </AuthProvider>
+    </ToastProvider>
   );
 }

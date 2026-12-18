@@ -7,7 +7,8 @@ import { db } from "@/server/db-drizzle";
 import type { LedgerContext } from "@/server/guards/ledger";
 import { AppError } from "@/server/http/errors";
 import { recordToDto } from "@/server/mappers/record.mapper";
-import { contact, lifeEvent, record } from "@/server/schema";
+import { lockActiveContact } from "./active-contact";
+import { lifeEvent, record } from "@/server/schema";
 import type { CreateRecordInput, UpdateRecordInput } from "@/server/validators/record";
 
 export type RecordFilters = {
@@ -60,7 +61,7 @@ export async function listRecords(ctx: LedgerContext, filters: RecordFilters) {
     db.query.record.findMany({
       where,
       with: recordWith,
-      orderBy: [sql`${record.occurredAt} DESC`, sql`${record.createdAt} DESC`],
+      orderBy: [sql`${record.occurredAt} DESC`, sql`${record.createdAt} DESC`, record.id],
       offset: (filters.page - 1) * filters.pageSize,
       limit: filters.pageSize,
     }),
@@ -83,70 +84,59 @@ export async function getRecord(ctx: LedgerContext, recordId: string) {
 }
 
 export async function createRecord(ctx: LedgerContext, input: CreateRecordInput) {
-  const contactRows = await db
-    .select({ id: contact.id })
-    .from(contact)
-    .where(
-      and(
-        eq(contact.id, input.contactId),
-        eq(contact.ledgerId, ctx.ledgerId),
-        isNull(contact.deletedAt),
-      ),
-    )
-    .limit(1);
-  if (contactRows.length === 0) throw new AppError("NOT_FOUND");
-
-  // 事件必须属于本账本，避免把记录挂到别人的事件上
-  let eventId: string | null = null;
-  if (input.eventId) {
-    const eventRows = await db
-      .select({ id: lifeEvent.id })
-      .from(lifeEvent)
-      .where(
-        and(
-          eq(lifeEvent.id, input.eventId),
-          eq(lifeEvent.ledgerId, ctx.ledgerId),
-          isNull(lifeEvent.deletedAt),
-        ),
-      )
-      .limit(1);
-    if (eventRows.length === 0) throw new AppError("NOT_FOUND", undefined, "关联的事件不存在");
-    eventId = eventRows[0].id;
-  }
-
-  const baseData = {
-    ledgerId: ctx.ledgerId,
-    contactId: input.contactId,
-    direction: input.direction,
-    amountCents: input.amountCents,
-    scene: input.scene,
-    occurredAt: parseDateOnly(input.occurredAt),
-    note: input.note ?? null,
-    createdById: ctx.userId,
-    eventId,
-  };
-
-  // 场景一：不关联结清（含「创建即已结清」的补录）
-  if (!input.settlesRecordId) {
-    const inserted = await db
-      .insert(record)
-      .values({
-        id: newId(),
-        ...baseData,
-        ...(input.direction === "RECEIVED" && input.settled ? { settledAt: new Date() } : {}),
-      })
-      .returning({ id: record.id });
-
-    const row = await db.query.record.findFirst({
-      where: eq(record.id, inserted[0].id),
-      with: recordWith,
-    });
-    if (!row) throw new AppError("INTERNAL_ERROR", undefined, "记录写入后读取失败");
-    return { record: recordToDto(row), settledRecord: null };
-  }
-
-  // 场景二：送出记录关联结清一条收到记录（同一事务）
   return db.transaction(async (tx) => {
+    await lockActiveContact(tx, ctx.ledgerId, input.contactId);
+    // 事件必须属于本账本，避免把记录挂到别人的事件上
+    let eventId: string | null = null;
+    if (input.eventId) {
+      const eventRows = await tx
+        .select({ id: lifeEvent.id })
+        .from(lifeEvent)
+        .where(
+          and(
+            eq(lifeEvent.id, input.eventId),
+            eq(lifeEvent.ledgerId, ctx.ledgerId),
+            isNull(lifeEvent.deletedAt),
+          ),
+        )
+        .for("share");
+      if (eventRows.length === 0) throw new AppError("NOT_FOUND", undefined, "关联的事件不存在");
+      eventId = eventRows[0].id;
+    }
+
+    const baseData = {
+      ledgerId: ctx.ledgerId,
+      contactId: input.contactId,
+      direction: input.direction,
+      amountCents: input.amountCents,
+      scene: input.scene,
+      occurredAt: parseDateOnly(input.occurredAt),
+      note: input.note ?? null,
+      createdById: ctx.userId,
+      eventId,
+    };
+
+    // 场景一：不关联结清（含「创建即已结清」的补录）
+    if (!input.settlesRecordId) {
+      const inserted = await tx
+        .insert(record)
+        .values({
+          id: newId(),
+          ...baseData,
+          ...(input.direction === "RECEIVED" && input.settled ? { settledAt: new Date() } : {}),
+        })
+        .returning({ id: record.id });
+
+      const row = await tx.query.record.findFirst({
+        where: eq(record.id, inserted[0].id),
+        with: recordWith,
+      });
+      if (!row) throw new AppError("INTERNAL_ERROR", undefined, "记录写入后读取失败");
+      return { record: recordToDto(row), settledRecord: null };
+    }
+
+    // 场景二：送出记录关联结清一条收到记录（同一事务）
+
     const target = await tx.query.record.findFirst({
       where: and(
         eq(record.id, input.settlesRecordId!),
@@ -193,66 +183,68 @@ export async function updateRecord(
   recordId: string,
   input: UpdateRecordInput,
 ) {
-  const existing = await db
-    .select({ id: record.id })
-    .from(record)
-    .where(and(eq(record.id, recordId), eq(record.ledgerId, ctx.ledgerId), isNull(record.deletedAt)))
-    .limit(1);
-  if (existing.length === 0) throw new AppError("NOT_FOUND");
+  return db.transaction(async (tx) => {
+    const existing = await tx
+      .select({ id: record.id })
+      .from(record)
+      .where(and(eq(record.id, recordId), eq(record.ledgerId, ctx.ledgerId), isNull(record.deletedAt)))
+      .limit(1);
+    if (existing.length === 0) throw new AppError("NOT_FOUND");
 
-  if (input.eventId) {
-    const eventRows = await db
-      .select({ id: lifeEvent.id })
-      .from(lifeEvent)
+    if (input.eventId) {
+      const eventRows = await tx
+        .select({ id: lifeEvent.id })
+        .from(lifeEvent)
+        .where(
+          and(
+            eq(lifeEvent.id, input.eventId),
+            eq(lifeEvent.ledgerId, ctx.ledgerId),
+            isNull(lifeEvent.deletedAt),
+          ),
+        )
+        .for("share");
+      if (eventRows.length === 0) throw new AppError("NOT_FOUND", undefined, "关联的事件不存在");
+    }
+
+    /**
+     * 条件 UPDATE 直接返回受影响行：并发软删之后这里会拿到 0 行，
+     * 于是返回 404 而不是把已删除的记录当成更新成功再读出来。
+     */
+    const updated = await tx
+      .update(record)
+      .set({
+        ...(input.amountCents !== undefined ? { amountCents: input.amountCents } : {}),
+        ...(input.scene !== undefined ? { scene: input.scene } : {}),
+        ...(input.occurredAt !== undefined
+          ? { occurredAt: parseDateOnly(input.occurredAt) }
+          : {}),
+        ...(input.note !== undefined ? { note: input.note } : {}),
+        ...(input.eventId !== undefined ? { eventId: input.eventId } : {}),
+        updatedAt: new Date(),
+      })
+      // 带上 ledgerId / deletedAt：即使并发删除了记录，也不会被这次更新「复活」
       .where(
         and(
-          eq(lifeEvent.id, input.eventId),
-          eq(lifeEvent.ledgerId, ctx.ledgerId),
-          isNull(lifeEvent.deletedAt),
+          eq(record.id, recordId),
+          eq(record.ledgerId, ctx.ledgerId),
+          isNull(record.deletedAt),
         ),
       )
-      .limit(1);
-    if (eventRows.length === 0) throw new AppError("NOT_FOUND", undefined, "关联的事件不存在");
-  }
+      .returning({ id: record.id });
 
-  /**
-   * 条件 UPDATE 直接返回受影响行：并发软删之后这里会拿到 0 行，
-   * 于是返回 404 而不是把已删除的记录当成更新成功再读出来。
-   */
-  const updated = await db
-    .update(record)
-    .set({
-      ...(input.amountCents !== undefined ? { amountCents: input.amountCents } : {}),
-      ...(input.scene !== undefined ? { scene: input.scene } : {}),
-      ...(input.occurredAt !== undefined
-        ? { occurredAt: parseDateOnly(input.occurredAt) }
-        : {}),
-      ...(input.note !== undefined ? { note: input.note } : {}),
-      ...(input.eventId !== undefined ? { eventId: input.eventId } : {}),
-      updatedAt: new Date(),
-    })
-    // 带上 ledgerId / deletedAt：即使并发删除了记录，也不会被这次更新「复活」
-    .where(
-      and(
+    if (updated.length === 0) throw new AppError("NOT_FOUND");
+
+    const row = await tx.query.record.findFirst({
+      where: and(
         eq(record.id, recordId),
         eq(record.ledgerId, ctx.ledgerId),
         isNull(record.deletedAt),
       ),
-    )
-    .returning({ id: record.id });
-
-  if (updated.length === 0) throw new AppError("NOT_FOUND");
-
-  const row = await db.query.record.findFirst({
-    where: and(
-      eq(record.id, recordId),
-      eq(record.ledgerId, ctx.ledgerId),
-      isNull(record.deletedAt),
-    ),
-    with: recordWith,
+      with: recordWith,
+    });
+    if (!row) throw new AppError("NOT_FOUND");
+    return recordToDto(row);
   });
-  if (!row) throw new AppError("NOT_FOUND");
-  return recordToDto(row);
 }
 
 /** 软删除记录，并在同一事务里维护结清关系 */

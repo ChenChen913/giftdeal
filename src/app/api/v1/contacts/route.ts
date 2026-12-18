@@ -17,6 +17,7 @@ export async function GET(req: Request) {
 
     const { items, total, truncated } = await listContacts(ctx, {
       q,
+      archived: sp.get("archived") === "true",
       sort,
       page: pageNo,
       pageSize,

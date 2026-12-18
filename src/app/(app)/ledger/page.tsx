@@ -126,7 +126,7 @@ export default function LedgerPage() {
       anchor.download = `${currentLedger?.name ?? "礼金账本"}-${todayLocalDateOnly()}.json`;
       anchor.click();
       URL.revokeObjectURL(url);
-      toast("账本数据已导出");
+      toast("已导出亲友、流水、人生大事及预备。完整恢复请使用数据库备份。");
     } catch (err) {
       toast(err instanceof ApiError ? err.message : "导出失败", "error");
     } finally {
@@ -460,7 +460,7 @@ export default function LedgerPage() {
               disabled={exporting}
             >
               {exporting ? <Spinner /> : <Icon name="download" size={14} />}
-              导出账本数据（JSON）
+              导出账本数据（JSON v2）
             </button>
           </div>
 

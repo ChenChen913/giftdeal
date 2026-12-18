@@ -1,53 +1,27 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { usePagedList } from "@/components/use-paged-list";
+import { useState } from "react";
 
 import { EventDialog } from "@/components/event-dialog";
 import { Icon } from "@/components/icons";
 import { useLedger, usePrivacy } from "@/components/providers";
 import { Empty, LoadingBlock } from "@/components/ui";
-import { api } from "@/lib/api";
 import { formatDate, SCENE_TONE } from "@/lib/format";
-import type { LifeEvent, PageResult } from "@/lib/types";
+import type { LifeEvent } from "@/lib/types";
 
 export default function EventsPage() {
-  const { ledgerId, overview } = useLedger();
+  const { ledgerId, refresh } = useLedger();
   const { money, note: maskNote } = usePrivacy();
 
-  const [events, setEvents] = useState<LifeEvent[]>([]);
-  const [loading, setLoading] = useState(true);
   const [dialogOpen, setDialogOpen] = useState(false);
-
-  const load = useCallback(async () => {
-    if (!ledgerId) return;
-    setLoading(true);
-    try {
-      const data = await api<PageResult<LifeEvent>>("/api/v1/events?pageSize=100", {
-        ledgerId,
-      });
-      setEvents(data.items);
-    } catch {
-      setEvents([]);
-    } finally {
-      setLoading(false);
-    }
-  }, [ledgerId]);
-
-  useEffect(() => {
-    void load();
-  }, [load, overview?.recordCount]);
-
-  const stats = useMemo(() => {
-    const received = events.reduce((sum, item) => sum + item.summary.receivedTotalCents, 0);
-    const records = events.reduce((sum, item) => sum + item.summary.recordCount, 0);
-    return {
-      count: events.length,
-      received,
-      records,
-      average: events.length > 0 ? Math.round(received / events.length) : 0,
-    };
-  }, [events]);
+  const {result, items: events, loading, busy, more, next, error} =
+    usePagedList<LifeEvent, {totals:{received:number;records:number}}>("/api/v1/events?pageSize=50");
+  const count = result?.total ?? 0;
+  const received = result?.totals.received ?? 0;
+  const stats = { count, received, records: result?.totals.records ?? 0,
+    average: count ? Math.round(received / count) : 0 };
 
   return (
     <div className="page">
@@ -107,10 +81,10 @@ export default function EventsPage() {
       <div className="card">
         <div className="card-head">
           <h2 className="section-title">时间线</h2>
-          <span className="caption">{events.length} 件</span>
+          <span className="caption">{stats.count} 件</span>
         </div>
 
-        {loading ? (
+        {error && !result ? <button className="btn btn-ghost" onClick={next}>加载失败，重试</button> : loading ? (
           <LoadingBlock rows={4} />
         ) : events.length === 0 ? (
           <Empty
@@ -172,6 +146,9 @@ export default function EventsPage() {
             </div>
           </div>
         )}
+        {more && <button className="btn btn-ghost btn-block" disabled={busy} onClick={next}>
+          {error ? "加载失败，重试" : busy ? "加载中…" : "加载更多"}
+        </button>}
       </div>
 
       <div className="notice">
@@ -187,7 +164,7 @@ export default function EventsPage() {
         event={null}
         ledgerId={ledgerId ?? ""}
         onClose={() => setDialogOpen(false)}
-        onSaved={() => void load()}
+        onSaved={() => void refresh()}
       />
     </div>
   );

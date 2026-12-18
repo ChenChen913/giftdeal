@@ -10,11 +10,11 @@ import {
   type ReactNode,
 } from "react";
 
-import { api, ApiError } from "@/lib/api";
+import { allPages, api, ApiError } from "@/lib/api";
 import { CONTACT_GROUPS, CONTACT_GROUP_LABELS } from "@/lib/constants";
 import { todayLocalDateOnly } from "@/lib/date";
 import { formatDate } from "@/lib/format";
-import type { Contact, LifeEvent, PageResult, RecordDirection, RecordItem } from "@/lib/types";
+import type { Contact, LifeEvent, RecordDirection, RecordItem } from "@/lib/types";
 import { useLedger, usePrivacy, useToast } from "./providers";
 import { Icon } from "./icons";
 import { Modal, Spinner } from "./ui";
@@ -132,10 +132,10 @@ export function RecordDialogProvider({ children }: { children: ReactNode }) {
     const timer = window.setTimeout(
       () => {
         const q = contactQuery.trim();
-        const params = new URLSearchParams({ pageSize: "200", sort: "recent" });
+        const params = new URLSearchParams({ pageSize: "500", sort: "recent" });
         if (q) params.set("q", q);
 
-        api<PageResult<Contact>>(`/api/v1/contacts?${params.toString()}`, { ledgerId })
+        allPages<Contact>(`/api/v1/contacts?${params.toString()}`, { ledgerId })
           .then((data) => {
             if (cancelled) return;
             setContacts(data.items);
@@ -162,7 +162,7 @@ export function RecordDialogProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!open || !ledgerId) return;
     let cancelled = false;
-    api<PageResult<LifeEvent>>("/api/v1/events?pageSize=100", { ledgerId })
+    allPages<LifeEvent>("/api/v1/events?pageSize=100", { ledgerId })
       .then((data) => {
         if (!cancelled) setEvents(data.items);
       })
@@ -181,7 +181,7 @@ export function RecordDialogProvider({ children }: { children: ReactNode }) {
       return;
     }
     let cancelled = false;
-    api<PageResult<RecordItem>>(
+    allPages<RecordItem>(
       `/api/v1/records?contactId=${encodeURIComponent(contactId)}&settled=false&pageSize=50`,
       { ledgerId },
     )

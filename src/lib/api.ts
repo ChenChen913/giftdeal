@@ -1,3 +1,4 @@
+import type { PageResult } from "./types";
 /** 统一 API 客户端：自动带 X-Ledger-Id、解包信封、401 广播 */
 
 export class ApiError extends Error {
@@ -69,4 +70,16 @@ export async function api<T>(path: string, options: ApiOptions = {}): Promise<T>
   }
 
   return payload.data;
+}
+
+/** 多维筛选、全量候选和本地排序必须包含后续页。中途失败时不返回部分结果。 */
+export async function allPages<T>(path: string, options: ApiOptions) {
+  const first = await api<PageResult<T>>(path, options);
+  const items = [...first.items];
+  for (let page = 2; (page - 1) * first.pageSize < first.total; page++) {
+    const next = await api<PageResult<T>>(path + (path.includes("?") ? "&" : "?") + "page=" + page, options);
+    if (!next.items.length) break;
+    items.push(...next.items);
+  }
+  return { ...first, items };
 }

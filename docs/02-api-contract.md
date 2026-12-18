@@ -1033,7 +1033,7 @@ await authClient.signOut();    // POST /api/auth/sign-out
 
 | 字段 | 说明 |
 |---|---|
-| `formatVersion` | 当前为 `1` |
+| `formatVersion` | 当前为 `2` |
 | `exportedAt` | 导出时间 |
 | `ledger` | 账本基本信息 |
 | `members` | 成员（不含手机号） |
@@ -1110,3 +1110,10 @@ GET /api/v1/events?page=1&pageSize=20
 5. **错误处理按 `error.code` 分支，不要按 `message` 文本**。`message` 仅供展示。
 6. **`403 LEDGER_FORBIDDEN` 与 `404 NOT_FOUND` 语义不同**：前者是「你没权限」，应提示切换账本或返回首页；后者是「这条数据没了」，应刷新列表。
 7. 会话过期（`401`）时统一跳登录页，不要在每个页面各写一遍。
+
+## 15. 账本一致性升级
+
+- 预备响应新增 version 和 contactArchived。编辑和完成时回传 version 可检测过期，过期返回 409，请重新读取。未传版本的旧客户端在入账事务中使用当前值，实际日期遵循普通流水规则。已归档亲友禁止生成新流水。
+- GET /contacts?archived=true 仅查询本账本已归档亲友，隐藏电话与备注。已归档的档案详情仍返回 404，按人对账可读取历史。名录用 total、page 和 pageSize 判断后续页。
+- GET /events 返回同一账本全部有效事件的 totals.received（分）和 totals.records（笔），不随分页改变。
+- 导出 v2 增加 events、records[].eventId 和 archivedContacts（仅 ID 与归档状态）。plans[].recordId 及结清关联找不到有效流水时返回 null。消费者应先按 formatVersion 分支处理。读取 v1 时将缺失事件集合视为未知，不能据此删除目标库事件。读取 v2 时先建立亲友、归档占位与事件索引，再关联流水、预备和结清关系。JSON 不含完整用户及认证数据，恢复服务仍需数据库备份。

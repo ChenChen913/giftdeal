@@ -1,4 +1,4 @@
-import { and, count, desc, eq, inArray, isNull, max, sum } from "drizzle-orm";
+import { and, count, desc, eq, inArray, isNull, max, sql, sum } from "drizzle-orm";
 
 import { SCENE_LABELS, type GiftScene } from "@/lib/constants";
 import { parseDateOnly, toDateOnly } from "@/lib/date";
@@ -162,15 +162,20 @@ export async function listEvents(
 ) {
   const where = and(eq(lifeEvent.ledgerId, ctx.ledgerId), isNull(lifeEvent.deletedAt));
 
-  const [totalRows, rows] = await Promise.all([
+  const [totalRows, rows, totals] = await Promise.all([
     db.select({ n: count() }).from(lifeEvent).where(where),
     db
       .select()
       .from(lifeEvent)
       .where(where)
-      .orderBy(desc(lifeEvent.occurredAt), desc(lifeEvent.createdAt))
+      .orderBy(desc(lifeEvent.occurredAt), desc(lifeEvent.createdAt), desc(lifeEvent.id))
       .offset((input.page - 1) * input.pageSize)
       .limit(input.pageSize),
+    db.select({
+      records: count(),
+      received: sql<string>`coalesce(sum(${record.amountCents}) filter (where ${record.direction} = 'RECEIVED'), 0)`,
+    }).from(record).innerJoin(lifeEvent, eq(lifeEvent.id, record.eventId))
+      .where(and(where, eq(record.ledgerId, ctx.ledgerId), isNull(record.deletedAt))),
   ]);
 
   const summaries = await summaryMap(
@@ -180,6 +185,7 @@ export async function listEvents(
 
   return {
     items: rows.map((row) => toDto(row, summaries.get(row.id) ?? emptySummary())),
+    totals: { received: Number(totals[0].received), records: Number(totals[0].records) },
     total: Number(totalRows[0]?.n ?? 0),
   };
 }

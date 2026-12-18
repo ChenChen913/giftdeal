@@ -106,6 +106,8 @@ export type SceneBreakdownItem = {
 
 export type PlanStatus = "PLANNED" | "DONE";
 export type Plan = {
+  version: string;
+  contactArchived: boolean;
   id: string;
   ledgerId: string;
   contactId: string;
@@ -191,6 +193,7 @@ export type SettlementSummary = {
 };
 
 export type SettlementResponse = {
+  archived: boolean;
   contact: { id: string; name: string; relationTag: string | null };
   summary: SettlementSummary;
   records: RecordItem[];

@@ -3,10 +3,10 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 
-import { api } from "@/lib/api";
+import { allPages } from "@/lib/api";
 import { contactGroupLabel } from "@/lib/constants";
 import {formatDate} from "@/lib/format";
-import type { Contact, PageResult } from "@/lib/types";
+import type { Contact } from "@/lib/types";
 import { ContactDialog } from "./contact-dialog";
 import { ContactFilters, useContactFilter } from "./contact-filters";
 import { useLedger, usePrivacy } from "./providers";
@@ -22,11 +22,12 @@ const SORTS: { key: SortKey; label: string }[] = [
 ];
 
 export function ContactList({ activeId }: { activeId?: string }) {
-  const { ledgerId, overview } = useLedger();
+  const { ledgerId, overview, refresh } = useLedger();
   const { money, person, note: maskNote } = usePrivacy();
   const [contacts, setContacts] = useState<Contact[]>([]);
-  const [contactTotal, setContactTotal] = useState(0);
-  const [truncated, setTruncated] = useState(false);
+  const [archived, setArchived] = useState(false);
+  const [error, setError] = useState(false);
+  const [visible, setVisible] = useState(60);
   const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<SortKey>("recent");
@@ -37,14 +38,13 @@ export function ContactList({ activeId }: { activeId?: string }) {
     if (!ledgerId) return;
     let cancelled = false;
     setLoading(true);
-    api<PageResult<Contact>>("/api/v1/contacts?pageSize=500&sort=recent", { ledgerId })
+    setError(false);
+    allPages<Contact>("/api/v1/contacts?pageSize=500&sort=recent&archived=" + archived, { ledgerId })
       .then((data) => {
         if (cancelled) return;
         setContacts(data.items);
-        setContactTotal(data.total);
-        setTruncated(data.truncated ?? false);
       })
-      .catch(() => undefined)
+      .catch(() => { if (!cancelled) setError(true); })
       .finally(() => {
         if (!cancelled) setLoading(false);
       });
@@ -71,7 +71,7 @@ export function ContactList({ activeId }: { activeId?: string }) {
     const keyword = query.trim();
     const list = keyword
       ? byFilter.filter(
-          (item) => item.name.includes(keyword) || (item.relationTag ?? "").includes(keyword),
+          (item) => item.name.includes(keyword) || contactGroupLabel(item.relationTag)?.includes(keyword) || (item.relationTag ?? "").includes(keyword),
         )
       : [...byFilter];
 
@@ -93,11 +93,11 @@ export function ContactList({ activeId }: { activeId?: string }) {
     <div className="list-panel">
       <div className="list-panel-head">
         <div className="row between">
-          <span className="title-sm">亲友名录</span>
+          <button type="button" className="btn btn-ghost btn-sm" aria-pressed={archived}
+            onClick={() => setArchived(v => !v)}>{archived ? "已归档 · 返回" : "查看归档"}</button>
           <div className="row" style={{ gap: 8 }}>
             <span className="caption">
               {filtered.length} 位
-              {truncated ? `（共 ${contactTotal} 位，仅显示最近 500 位）` : ""}
             </span>
             <button
               type="button"
@@ -148,12 +148,12 @@ export function ContactList({ activeId }: { activeId?: string }) {
       </div>
 
       <div className="list-scroll">
-        {loading ? (
+        {error ? <button className="btn btn-ghost" onClick={() => setRefreshKey(k=>k+1)}>加载失败，重试</button> : loading ? (
           <LoadingBlock rows={6} />
         ) : filtered.length === 0 ? (
           <Empty icon="users" title="没有匹配的亲友" desc="换个关键词，或先记一笔往来" />
         ) : (
-          filtered.map((contact) => (
+          filtered.slice(0, visible).map((contact) => (
             <Link
               key={contact.id}
               href={`/contacts/${contact.id}`}
@@ -203,13 +203,14 @@ export function ContactList({ activeId }: { activeId?: string }) {
             </Link>
           ))
         )}
+        {!error && !loading && visible < filtered.length && <button className="btn btn-ghost btn-block" onClick={() => setVisible(n => n + 60)}>加载更多亲友</button>}
       </div>
 
       <ContactDialog
         open={createOpen}
         ledgerId={ledgerId ?? ""}
         onClose={() => setCreateOpen(false)}
-        onSaved={() => setRefreshKey((key) => key + 1)}
+        onSaved={() => void refresh()}
       />
     </div>
   );

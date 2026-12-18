@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { usePagedList } from "@/components/use-paged-list";
+import { useEffect, useMemo, useState } from "react";
 
 import { Icon } from "@/components/icons";
 import { PlanDialog, fetchContacts } from "@/components/plan-dialog";
@@ -10,7 +11,7 @@ import { Avatar, Empty, LoadingBlock, Modal, Spinner } from "@/components/ui";
 import { api, ApiError } from "@/lib/api";
 import { contactGroupLabel } from "@/lib/constants";
 import {formatDate, SCENE_TONE} from "@/lib/format";
-import type { Contact, PageResult, Plan } from "@/lib/types";
+import type { Contact, Plan } from "@/lib/types";
 
 type Tab = "PLANNED" | "DONE";
 type DialogState = { open: boolean; mode: "create" | "edit" | "complete"; plan: Plan | null };
@@ -27,31 +28,12 @@ export default function PlansPage() {
   const { money, person, note: maskNote, unlocked, openUnlock } = usePrivacy();
 
   const [tab, setTab] = useState<Tab>("PLANNED");
-  const [plans, setPlans] = useState<Plan[]>([]);
+  const {result, items: plans, loading, busy, more, next, error} =
+    usePagedList<Plan>("/api/v1/plans?status=" + tab + "&pageSize=50");
   const [contacts, setContacts] = useState<Contact[]>([]);
-  const [loading, setLoading] = useState(true);
   const [dialog, setDialog] = useState<DialogState>({ open: false, mode: "create", plan: null });
   const [removing, setRemoving] = useState<Plan | null>(null);
   const [deleting, setDeleting] = useState(false);
-
-  const load = useCallback(async () => {
-    if (!ledgerId) return;
-    setLoading(true);
-    try {
-      const data = await api<PageResult<Plan>>(`/api/v1/plans?status=${tab}&pageSize=100`, {
-        ledgerId,
-      });
-      setPlans(data.items);
-    } catch {
-      setPlans([]);
-    } finally {
-      setLoading(false);
-    }
-  }, [ledgerId, tab]);
-
-  useEffect(() => {
-    void load();
-  }, [load, overview?.planCount]);
 
   useEffect(() => {
     if (!ledgerId) return;
@@ -78,7 +60,6 @@ export default function PlansPage() {
   }, [overview?.planCount, overview?.planCents, overview?.nextPlan?.daysUntil]);
 
   const onSaved = async () => {
-    await load();
     await refresh();
   };
 
@@ -165,7 +146,7 @@ export default function PlansPage() {
       <div className="card">
         <div className="card-head">
           <h2 className="section-title">预备清单</h2>
-          <span className="caption">{plans.length} 笔</span>
+          <span className="caption">{result?.total ?? 0} 笔</span>
           <div className="tabs" style={{ marginLeft: "auto" }}>
             <button
               type="button"
@@ -184,7 +165,7 @@ export default function PlansPage() {
           </div>
         </div>
 
-        {loading ? (
+        {error && !result ? <button className="btn btn-ghost" onClick={next}>加载失败，重试</button> : loading ? (
           <LoadingBlock rows={4} />
         ) : plans.length === 0 ? (
           <Empty
@@ -219,6 +200,7 @@ export default function PlansPage() {
                   <Link href={`/contacts/${plan.contactId}`} className="contact-name">
                     {person(plan.contact.name)}
                   </Link>
+                  {plan.contactArchived && <span className="chip chip-neutral">亲友已归档</span>}
                   {plan.contact.relationTag ? (
                     <span className="chip chip-neutral">
                       {contactGroupLabel(plan.contact.relationTag)}
@@ -245,7 +227,7 @@ export default function PlansPage() {
               </div>
 
               <div className="pending-amount-col">
-                <div className="caption">{plan.status === "DONE" ? "实际礼金" : "预计礼金"}</div>
+                <div className="caption">预计礼金</div>
                 <div className="pending-amount" style={{ color: "var(--primary)" }}>
                   {money(plan.plannedCents)}
                 </div>
@@ -288,6 +270,9 @@ export default function PlansPage() {
             </div>
           ))
         )}
+        {more && <button className="btn btn-ghost btn-block" disabled={busy} onClick={next}>
+          {error ? "加载失败，重试" : busy ? "加载中…" : "加载更多"}
+        </button>}
       </div>
 
       <div className="notice">

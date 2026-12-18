@@ -8,22 +8,23 @@ import { useLedger, useToast, usePrivacy } from "@/components/providers";
 import { useRecordDialog } from "@/components/record-dialog";
 import { RecordDeleteDialog, RecordEditDialog } from "@/components/record-edit-dialog";
 import { Avatar, Empty, LoadingBlock, Spinner } from "@/components/ui";
-import { api, ApiError } from "@/lib/api";
+import { allPages, api, ApiError } from "@/lib/api";
 import { contactGroupLabel } from "@/lib/constants";
 import {formatDate, SCENE_TONE} from "@/lib/format";
-import type { PendingItem, PendingResult } from "@/lib/types";
+import type { PendingItem } from "@/lib/types";
 
 type SortKey = "oldest" | "amount";
 
 export default function PendingPage() {
-  const { ledgerId, overview } = useLedger();
+  const { ledgerId, overview, refresh } = useLedger();
   const { toast } = useToast();
   const { open: openRecord } = useRecordDialog();
   const { money, person, note: maskNote } = usePrivacy();
 
   const [items, setItems] = useState<PendingItem[]>([]);
-  const [summary, setSummary] = useState({ totalCount: 0, totalCents: 0 });
-  const [truncated, setTruncated] = useState(false);
+  const summary = { totalCount: items.length, totalCents: items.reduce((sum, r) => sum + r.amountCents, 0) };
+  const [visible, setVisible] = useState(50);
+  const [error, setError] = useState(false);
   const [loading, setLoading] = useState(true);
   const [sort, setSort] = useState<SortKey>("oldest");
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -33,13 +34,12 @@ export default function PendingPage() {
   const load = useCallback(async () => {
     if (!ledgerId) return;
     setLoading(true);
+    setError(false);
     try {
-      const data = await api<PendingResult>("/api/v1/pending-returns?pageSize=500", { ledgerId });
+      const data = await allPages<PendingItem>("/api/v1/pending-returns?pageSize=500", { ledgerId });
       setItems(data.items);
-      setSummary(data.summary);
-      setTruncated(data.total > data.items.length);
     } catch {
-      // 静默失败，页面保持空态
+      setError(true);
     } finally {
       setLoading(false);
     }
@@ -47,7 +47,7 @@ export default function PendingPage() {
 
   useEffect(() => {
     void load();
-  }, [load, overview?.recordCount]);
+  }, [load, overview]);
 
   const sorted = useMemo(() => {
     const list = [...items];
@@ -61,7 +61,7 @@ export default function PendingPage() {
     try {
       await api(`/api/v1/records/${record.id}/settle`, { method: "POST", ledgerId });
       toast(`已标记「${person(record.contact.name)}」这笔收礼为已还`);
-      await load();
+      await refresh();
     } catch (err) {
       toast(err instanceof ApiError ? err.message : "操作失败", "error");
     } finally {
@@ -125,7 +125,7 @@ export default function PendingPage() {
         <div className="card-head">
           <h2 className="section-title">待回礼明细</h2>
           <span className="caption">
-            {summary.totalCount} 笔{truncated ? "（仅显示前 500 笔）" : ""}
+            {summary.totalCount} 笔
           </span>
           <div className="tabs" style={{ marginLeft: "auto" }}>
             <button
@@ -145,7 +145,7 @@ export default function PendingPage() {
           </div>
         </div>
 
-        {loading ? (
+        {error ? <button className="btn btn-ghost" onClick={() => void load()}>加载失败，重试</button> : loading ? (
           <LoadingBlock rows={5} />
         ) : sorted.length === 0 ? (
           <Empty
@@ -154,7 +154,7 @@ export default function PendingPage() {
             desc="暂时没有待回礼的记录，往来清清楚楚。"
           />
         ) : (
-          sorted.map((record) => (
+          sorted.slice(0, visible).map((record) => (
             <div key={record.id} className="pending-row">
               <div className="pending-avatar">
                 <Avatar name={person(record.contact.name)} size="md" />
@@ -236,12 +236,13 @@ export default function PendingPage() {
             </div>
           ))
         )}
+        {!error && !loading && visible < items.length && <button className="btn btn-ghost btn-block" onClick={() => setVisible(n=>n+50)}>加载更多待回礼</button>}
       </div>
 
       <div className="notice">
         <Icon name="info" size={16} style={{ flex: "none", marginTop: 1 }} />
         <span>
-          温和礼俗提示：标记为「已还」不会从历史账簿删除原始收礼数据，仅解除待还状态，并自动计入收支对账平衡表。
+          标记已还只会从待回礼清单移除，历史收支保持不变。
         </span>
       </div>
 
@@ -249,14 +250,14 @@ export default function PendingPage() {
         record={editing}
         ledgerId={ledgerId ?? ""}
         onClose={() => setEditing(null)}
-        onChanged={() => void load()}
+        onChanged={() => void refresh()}
       />
 
       <RecordDeleteDialog
         record={deleting}
         ledgerId={ledgerId ?? ""}
         onClose={() => setDeleting(null)}
-        onChanged={() => void load()}
+        onChanged={() => void refresh()}
       />
     </div>
   );

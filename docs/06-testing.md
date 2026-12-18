@@ -189,3 +189,7 @@ CI 显式设置 `APP_ENV=test`，但严格构建产物在运行时会拒绝 test
 - 生产环境只信任显式声明的来源（`TRUSTED_IP_HEADERS` / `TRUSTED_PROXY_CIDRS`），未配置会拒绝启动；测试里直接构造请求头，验证的是「限流逻辑 + 数据库共享」；
 - 实际防伪造依赖反向代理覆盖请求头，或由 `TRUSTED_PROXY_CIDRS` 从右往左跳过可信代理；解析不出 IP 时进入共享桶，不会为每个伪造 IP 开新桶；
 - 手机号冷却不依赖 IP，是本项目对「换 IP 刷短信」的最终兜底。
+
+## PostgreSQL 多连接回归
+
+在独立 PostgreSQL 测试库设置 TEST_POSTGRES_URL，然后运行 `npm run test:postgres`。调用方需要在该测试库建 schema 的权限。脚本创建随机 schema，应用迁移，验证预备和归档的事务顺序，最后清理本次 schema。未提供连接串时命令直接退出。普通 `npm test` 继续使用 PGlite。

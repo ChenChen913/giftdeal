@@ -1,4 +1,4 @@
-import { and, asc, count, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, count, eq, isNull } from "drizzle-orm";
 
 import { SCENE_LABELS, type GiftScene } from "@/lib/constants";
 import { toDateOnly } from "@/lib/date";
@@ -7,7 +7,7 @@ import { centsToYuan } from "@/lib/money";
 import { db } from "@/server/db-drizzle";
 import type { LedgerContext } from "@/server/guards/ledger";
 import { AppError } from "@/server/http/errors";
-import { contact, giftPlan, ledger as ledgerTable, membership, record } from "@/server/schema";
+import { contact, giftPlan, ledger as ledgerTable, membership, lifeEvent, record } from "@/server/schema";
 
 /** 单次导出上限：防止一个超大账本把服务端内存打爆 */
 const MAX_EXPORT_RECORDS = 20_000;
@@ -19,36 +19,46 @@ const MAX_EXPORT_RECORDS = 20_000;
  * 调用方必须先确认隐私模式已解锁——这里含真实姓名与金额。
  */
 export async function exportLedger(ctx: LedgerContext) {
+  return db.transaction(tx => exportSnapshot(tx, ctx), {
+    isolationLevel: "repeatable read",
+    accessMode: "read only",
+  });
+}
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+async function exportSnapshot(tx: Tx, ctx: LedgerContext) {
   const where = and(eq(record.ledgerId, ctx.ledgerId), isNull(record.deletedAt));
   const contactWhere = and(eq(contact.ledgerId, ctx.ledgerId), isNull(contact.deletedAt));
   const planWhere = and(eq(giftPlan.ledgerId, ctx.ledgerId), isNull(giftPlan.deletedAt));
 
-  const [ledgerRows, memberships, contacts, records, recordCountRows, plans] = await Promise.all([
-    db
-      .select({ id: ledgerTable.id, name: ledgerTable.name, createdAt: ledgerTable.createdAt })
-      .from(ledgerTable)
-      .where(eq(ledgerTable.id, ctx.ledgerId))
-      .limit(1),
-    db.query.membership.findMany({
-      where: eq(membership.ledgerId, ctx.ledgerId),
-      with: { user: { columns: { id: true, name: true } } },
-      orderBy: [asc(membership.joinedAt)],
-    }),
-    db.query.contact.findMany({
-      where: contactWhere,
-      orderBy: [asc(contact.name)],
-    }),
-    db.query.record.findMany({
-      where,
-      orderBy: [asc(record.occurredAt), asc(record.createdAt)],
-      limit: MAX_EXPORT_RECORDS,
-    }),
-    db.select({ n: count() }).from(record).where(where),
-    db.query.giftPlan.findMany({
-      where: planWhere,
-      orderBy: [asc(giftPlan.expectedAt)],
-    }),
-  ]);
+  const ledgerRows = await tx
+    .select({ id: ledgerTable.id, name: ledgerTable.name, createdAt: ledgerTable.createdAt })
+    .from(ledgerTable)
+    .where(eq(ledgerTable.id, ctx.ledgerId))
+    .limit(1);
+  const memberships = await tx.query.membership.findMany({
+    where: eq(membership.ledgerId, ctx.ledgerId),
+    with: { user: { columns: { id: true, name: true } } },
+    orderBy: [asc(membership.joinedAt)],
+  });
+  const contacts = await tx.query.contact.findMany({
+    where: contactWhere,
+    orderBy: [asc(contact.name)],
+  });
+  const records = await tx.query.record.findMany({
+    where,
+    orderBy: [asc(record.occurredAt), asc(record.createdAt)],
+    limit: MAX_EXPORT_RECORDS,
+  });
+  const recordCountRows = await tx.select({ n: count() }).from(record).where(where);
+  const plans = await tx.query.giftPlan.findMany({
+    where: planWhere,
+    orderBy: [asc(giftPlan.expectedAt)],
+  });
+  const events = await tx.query.lifeEvent.findMany({
+    where: and(eq(lifeEvent.ledgerId, ctx.ledgerId), isNull(lifeEvent.deletedAt)),
+    orderBy: [asc(lifeEvent.occurredAt), asc(lifeEvent.id)],
+  });
 
   const ledger = ledgerRows[0];
   if (!ledger) throw new AppError("LEDGER_NOT_FOUND");
@@ -63,11 +73,21 @@ export async function exportLedger(ctx: LedgerContext) {
   }
 
   const contactName = new Map(contacts.map((c) => [c.id, c.name]));
+  const recordIds = new Set(records.map(r => r.id));
+  const eventIds = new Set(events.map(e => e.id));
+  const archivedIds = new Set([...records, ...plans].map(row => row.contactId)
+    .filter(id => !contactName.has(id)));
   const sceneLabel = (scene: string) => SCENE_LABELS[scene as GiftScene] ?? scene;
 
   return {
     exportedAt: new Date().toISOString(),
-    formatVersion: 1,
+    formatVersion: 2,
+    archivedContacts: [...archivedIds].map(id => ({ id, archived: true })),
+    events: events.map(e => ({
+      id: e.id, title: e.title, scene: e.scene, hosted: e.hosted,
+      location: e.location, note: e.note, occurredAt: toDateOnly(e.occurredAt),
+      createdAt: e.createdAt.toISOString(), updatedAt: e.updatedAt.toISOString(),
+    })),
     ledger: {
       id: ledger.id,
       name: ledger.name,
@@ -90,6 +110,7 @@ export async function exportLedger(ctx: LedgerContext) {
     })),
     records: records.map((r) => ({
       id: r.id,
+      eventId: r.eventId && eventIds.has(r.eventId) ? r.eventId : null,
       contactId: r.contactId,
       contactName: contactName.get(r.contactId) ?? null,
       direction: r.direction,
@@ -101,7 +122,7 @@ export async function exportLedger(ctx: LedgerContext) {
       occurredAt: toDateOnly(r.occurredAt),
       note: r.note,
       settledAt: r.settledAt ? r.settledAt.toISOString() : null,
-      settledByRecordId: r.settledByRecordId,
+      settledByRecordId: r.settledByRecordId && recordIds.has(r.settledByRecordId) ? r.settledByRecordId : null,
       createdAt: r.createdAt.toISOString(),
     })),
     plans: plans.map((p) => ({
@@ -116,7 +137,7 @@ export async function exportLedger(ctx: LedgerContext) {
       expectedAt: toDateOnly(p.expectedAt),
       status: p.status,
       note: p.note,
-      recordId: p.recordId,
+      recordId: p.recordId && recordIds.has(p.recordId) ? p.recordId : null,
       completedAt: p.completedAt ? p.completedAt.toISOString() : null,
     })),
   };

@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, isNull, sum } from "drizzle-orm";
+import { and, asc, count, desc, eq, isNull, sql, sum } from "drizzle-orm";
 
 import { SCENE_LABELS, type GiftScene, type RecordDirection } from "@/lib/constants";
 import { daysUntil, parseDateOnly, toDateOnly, todayDateOnly } from "@/lib/date";
@@ -8,7 +8,8 @@ import { db } from "@/server/db-drizzle";
 import type { LedgerContext } from "@/server/guards/ledger";
 import { AppError } from "@/server/http/errors";
 import { recordToDto } from "@/server/mappers/record.mapper";
-import { contact, giftPlan, record } from "@/server/schema";
+import { lockActiveContact } from "./active-contact";
+import { giftPlan, record } from "@/server/schema";
 import type {
   CompletePlanInput,
   CreatePlanInput,
@@ -33,10 +34,12 @@ export type PlanDto = {
   recordId: string | null;
   completedAt: string | null;
   createdAt: string;
+  version: string;
+  contactArchived: boolean;
 };
 
 const planWith = {
-  contact: { columns: { id: true, name: true, relationTag: true } },
+  contact: { columns: { id: true, name: true, relationTag: true, deletedAt: true } },
   record: { columns: { id: true } },
 } as const;
 
@@ -67,14 +70,17 @@ function toDto(row: {
   recordId: string | null;
   completedAt: Date | null;
   createdAt: Date;
-  contact: { id: string; name: string; relationTag: string | null };
+  updatedAt: Date;
+  contact: { id: string; name: string; relationTag: string | null; deletedAt: Date | null };
   record?: { id: string } | null;
 }): PlanDto {
   return {
     id: row.id,
     ledgerId: row.ledgerId,
     contactId: row.contactId,
-    contact: row.contact,
+    contact: { id: row.contact.id, name: row.contact.name, relationTag: row.contact.relationTag },
+    contactArchived: row.contact.deletedAt !== null,
+    version: row.updatedAt.toISOString(),
     direction: row.direction as RecordDirection,
     scene: row.scene as GiftScene,
     sceneLabel: SCENE_LABELS[row.scene as GiftScene] ?? row.scene,
@@ -101,8 +107,8 @@ export async function listPlans(
 
   const orderBy =
     input.status === "DONE"
-      ? [desc(giftPlan.completedAt), desc(giftPlan.expectedAt)]
-      : [asc(giftPlan.expectedAt), asc(giftPlan.createdAt)];
+      ? [desc(giftPlan.completedAt), desc(giftPlan.expectedAt), desc(giftPlan.id)]
+      : [asc(giftPlan.expectedAt), asc(giftPlan.createdAt), asc(giftPlan.id)];
 
   const [totalRows, rows] = await Promise.all([
     db.select({ n: count() }).from(giftPlan).where(where),
@@ -127,7 +133,7 @@ export async function getUpcomingPlans(ledgerId: string, limit = 3) {
       eq(giftPlan.status, "PLANNED"),
     ),
     with: planWith,
-    orderBy: [asc(giftPlan.expectedAt), asc(giftPlan.createdAt)],
+    orderBy: [asc(giftPlan.expectedAt), asc(giftPlan.createdAt), asc(giftPlan.id)],
     limit,
   });
   return rows.map(toDto);
@@ -165,40 +171,30 @@ export async function getPlan(ctx: LedgerContext, planId: string): Promise<PlanD
 }
 
 export async function createPlan(ctx: LedgerContext, input: CreatePlanInput): Promise<PlanDto> {
-  const contactRows = await db
-    .select({ id: contact.id })
-    .from(contact)
-    .where(
-      and(
-        eq(contact.id, input.contactId),
-        eq(contact.ledgerId, ctx.ledgerId),
-        isNull(contact.deletedAt),
-      ),
-    )
-    .limit(1);
-  if (contactRows.length === 0) throw new AppError("NOT_FOUND");
+  return db.transaction(async (tx) => {
+    await lockActiveContact(tx, ctx.ledgerId, input.contactId);
+    const inserted = await tx
+      .insert(giftPlan)
+      .values({
+        id: newId(),
+        ledgerId: ctx.ledgerId,
+        contactId: input.contactId,
+        direction: input.direction,
+        scene: input.scene,
+        plannedCents: input.plannedCents,
+        expectedAt: parseDateOnly(input.expectedAt),
+        note: input.note ?? null,
+        createdById: ctx.userId,
+      })
+      .returning({ id: giftPlan.id });
 
-  const inserted = await db
-    .insert(giftPlan)
-    .values({
-      id: newId(),
-      ledgerId: ctx.ledgerId,
-      contactId: input.contactId,
-      direction: input.direction,
-      scene: input.scene,
-      plannedCents: input.plannedCents,
-      expectedAt: parseDateOnly(input.expectedAt),
-      note: input.note ?? null,
-      createdById: ctx.userId,
-    })
-    .returning({ id: giftPlan.id });
-
-  const row = await db.query.giftPlan.findFirst({
-    where: eq(giftPlan.id, inserted[0].id),
-    with: planWith,
+    const row = await tx.query.giftPlan.findFirst({
+      where: eq(giftPlan.id, inserted[0].id),
+      with: planWith,
+    });
+    if (!row) throw new AppError("INTERNAL_ERROR", undefined, "预备写入后读取失败");
+    return toDto(row);
   });
-  if (!row) throw new AppError("INTERNAL_ERROR", undefined, "预备写入后读取失败");
-  return toDto(row);
 }
 
 export async function updatePlan(
@@ -206,12 +202,7 @@ export async function updatePlan(
   planId: string,
   input: UpdatePlanInput,
 ): Promise<PlanDto> {
-  /**
-   * 单条条件 UPDATE 完成「校验 + 修改」，不再先查状态再改：
-   * - status = 'PLANNED' 保证不会修改已经完成的预备；
-   * - ledgerId / deletedAt 保证不会跨账本、不会改已删除数据；
-   * - 并发「完成 + 修改」时，只有先拿到行锁的一方成功，另一方 0 行受影响。
-   */
+  // 时间戳精度为毫秒，连续写入也必须产生不同版本。
   const updated = await db
     .update(giftPlan)
     .set({
@@ -222,13 +213,14 @@ export async function updatePlan(
         ? { expectedAt: parseDateOnly(input.expectedAt) }
         : {}),
       ...(input.note !== undefined ? { note: input.note } : {}),
-      updatedAt: new Date(),
+      updatedAt: sql`greatest(${giftPlan.updatedAt} + interval '1 millisecond', now() at time zone 'UTC')`,
     })
     .where(
       and(
         eq(giftPlan.id, planId),
         eq(giftPlan.ledgerId, ctx.ledgerId),
         eq(giftPlan.status, "PLANNED"),
+        input.version ? eq(giftPlan.updatedAt, new Date(input.version)) : undefined,
         isNull(giftPlan.deletedAt),
       ),
     )
@@ -249,7 +241,8 @@ export async function updatePlan(
       .limit(1);
 
     if (!rows[0]) throw new AppError("NOT_FOUND");
-    throw new AppError("CONFLICT", undefined, "已完成的预备不能再修改");
+    throw new AppError("CONFLICT", undefined, rows[0].status === "DONE"
+      ? "已完成的预备不能再修改" : "预备内容已更新，请刷新后确认");
   }
 
   const row = await db.query.giftPlan.findFirst({
@@ -294,20 +287,21 @@ export async function completePlan(
   input: CompletePlanInput,
 ) {
   return db.transaction(async (tx) => {
-    const plan = await tx.query.giftPlan.findFirst({
-      where: and(
-        eq(giftPlan.id, planId),
-        eq(giftPlan.ledgerId, ctx.ledgerId),
-        isNull(giftPlan.deletedAt),
-      ),
-      with: planWith,
-    });
+    // 先锁预备行，避免按旧金额和旧方向入账。归档亲友不反向锁预备。
+    const [plan] = await tx.select().from(giftPlan)
+      .where(and(eq(giftPlan.id, planId), eq(giftPlan.ledgerId, ctx.ledgerId), isNull(giftPlan.deletedAt)))
+      .for("update");
     if (!plan) throw new AppError("NOT_FOUND");
     if (plan.status === "DONE") throw new AppError("CONFLICT", undefined, "这笔预备已经完成了");
+
+    if (input.version && input.version !== plan.updatedAt.toISOString()) {
+      throw new AppError("CONFLICT", undefined, "预备内容已更新，请刷新后确认");
+    }
 
     let createdRecordId: string | null = null;
 
     if (input.createRecord) {
+      await lockActiveContact(tx, ctx.ledgerId, plan.contactId);
       createdRecordId = newId();
       await tx.insert(record).values({
         id: createdRecordId,

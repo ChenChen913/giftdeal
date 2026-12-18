@@ -2,10 +2,10 @@
 
 import { useEffect, useState } from "react";
 
-import { api, ApiError } from "@/lib/api";
+import { allPages, api, ApiError } from "@/lib/api";
 import { GIFT_SCENES, SCENE_LABELS, type GiftScene } from "@/lib/constants";
 import { formatDate } from "@/lib/format";
-import type { LifeEvent, PageResult, RecordItem } from "@/lib/types";
+import type { LifeEvent, RecordItem } from "@/lib/types";
 import { Icon } from "./icons";
 import { usePrivacy, useToast } from "./providers";
 import { Modal, Spinner } from "./ui";
@@ -49,7 +49,7 @@ export function RecordEditDialog({ record, ledgerId, onClose, onChanged }: Commo
   useEffect(() => {
     if (!record || !ledgerId) return;
     let cancelled = false;
-    api<PageResult<LifeEvent>>("/api/v1/events?pageSize=100", { ledgerId })
+    allPages<LifeEvent>("/api/v1/events?pageSize=100", { ledgerId })
       .then((data) => {
         if (!cancelled) setEvents(data.items);
       })

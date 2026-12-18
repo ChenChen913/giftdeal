@@ -12,8 +12,8 @@ export async function GET(req: Request) {
     const pageNo = intParam(sp, "page", 1, 1, 10_000);
     const pageSize = intParam(sp, "pageSize", 20, 1, 200);
 
-    const { items, total } = await listEvents(ctx, { page: pageNo, pageSize });
-    return pageEnvelope(items, total, pageNo, pageSize);
+    const { items, total, totals } = await listEvents(ctx, { page: pageNo, pageSize });
+    return { ...pageEnvelope(items, total, pageNo, pageSize), totals };
   });
 }
 

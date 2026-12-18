@@ -1,4 +1,4 @@
-import { and, count, eq, ilike, isNull, ne } from "drizzle-orm";
+import { and, count, eq, ilike, isNull, isNotNull, ne, or, asc, sql } from "drizzle-orm";
 
 import { AppError, isUniqueConstraintError } from "@/server/http/errors";
 import {
@@ -11,14 +11,6 @@ import type { LedgerContext } from "@/server/guards/ledger";
 import { contact, record } from "@/server/schema";
 import type { CreateContactInput, UpdateContactInput } from "@/server/validators/contact";
 import { contactStatsMap } from "./stats.service";
-
-/**
- * 单次扫描上限。排序依赖「最近往来」这类由 Record 聚合出来的字段，
- * 没法下推给数据库排序，只能在内存里排；这里给一个防御性上限，
- * 超出时通过 truncated 告诉调用方「还有更多，但没全部加载」。
- * 家庭账本的实际规模通常在几百人，2000 足够用。
- */
-const MAX_CONTACTS_SCAN = 2000;
 
 function duplicateNameError() {
   return new AppError("CONTACT_NAME_DUPLICATE");
@@ -47,41 +39,39 @@ async function assertNameAvailable(
 
 export async function listContacts(
   ctx: LedgerContext,
-  input: { q?: string; sort: "recent" | "name"; page: number; pageSize: number },
+  input: { q?: string; archived?: boolean; sort: "recent" | "name"; page: number; pageSize: number },
 ) {
-  const conditions = [eq(contact.ledgerId, ctx.ledgerId), isNull(contact.deletedAt)];
-  if (input.q) conditions.push(ilike(contact.name, `%${input.q}%`));
+  const conditions = [
+    eq(contact.ledgerId, ctx.ledgerId),
+    input.archived ? isNotNull(contact.deletedAt) : isNull(contact.deletedAt),
+  ];
+  if (input.q) {
+    const pattern = "%" + input.q.replace(/[\\%_]/g, "\\\\$&") + "%";
+    const match = or(ilike(contact.name, pattern), ilike(contact.relationTag, pattern));
+    if (match) conditions.push(match);
+  }
   const where = and(...conditions);
-
-  // 排序依赖 stats（最近往来时间），无法在数据库层完成，先取一批再内存排序分页。
-  // total 用独立的 count 拿真实值，避免扫描上限把「共多少位」也一起截断。
+  const last = db.select({
+    person: record.contactId,
+    day: sql<Date>`max(${record.occurredAt})`.as("last_day"),
+  }).from(record).where(and(eq(record.ledgerId, ctx.ledgerId), isNull(record.deletedAt)))
+    .groupBy(record.contactId).as("last_gift");
+  const order = input.sort === "recent"
+    ? [sql`${last.day} desc nulls last`, asc(contact.name), asc(contact.id)]
+    : [asc(contact.name), asc(contact.id)];
   const [totalRows, rows] = await Promise.all([
     db.select({ n: count() }).from(contact).where(where),
-    db.select().from(contact).where(where).limit(MAX_CONTACTS_SCAN),
+    db.select({ person: contact }).from(contact)
+      .leftJoin(last, eq(last.person, contact.id))
+      .where(where).orderBy(...order)
+      .offset((input.page - 1) * input.pageSize).limit(input.pageSize),
   ]);
-  const total = Number(totalRows[0]?.n ?? 0);
-
-  const statsMap = await contactStatsMap(
-    ctx.ledgerId,
-    rows.map((row) => row.id),
-  );
-
-  const items: ContactDto[] = rows.map((row) =>
-    contactToDto(row, statsMap.get(row.id) ?? emptyContactStats()),
-  );
-
-  items.sort((a, b) => {
-    if (input.sort === "name") return a.name.localeCompare(b.name, "zh-Hans-CN");
-    const diff = (b.stats.lastRecordAt ?? "").localeCompare(a.stats.lastRecordAt ?? "");
-    return diff !== 0 ? diff : a.name.localeCompare(b.name, "zh-Hans-CN");
-  });
-
-  const start = (input.page - 1) * input.pageSize;
-  return {
-    items: items.slice(start, start + input.pageSize),
-    total,
-    truncated: total > rows.length,
-  };
+  const stats = await contactStatsMap(ctx.ledgerId, rows.map(row => row.person.id));
+  const items = rows.map(({ person }) => contactToDto(
+    input.archived ? { ...person, phone: null, note: null } : person,
+    stats.get(person.id) ?? emptyContactStats(),
+  ));
+  return { items, total: Number(totalRows[0]?.n ?? 0), truncated: false };
 }
 
 export async function getContact(ctx: LedgerContext, contactId: string): Promise<ContactDto> {
